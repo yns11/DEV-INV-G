@@ -1,0 +1,43 @@
+{
+  "_note": "Calculé à la main, sans l'application : écart = (compté + ajustements) − stock ERP, valorisé au prix standard. tests/test_jeu_simple.py vérifie que l'application rend ces chiffres et que le README les cite à l'identique.",
+  "campagne": {
+    "code": "INV-DEMO-01",
+    "dateDeComptage": "2026-12-04"
+  },
+  "kpis": {
+    "lineCount": 11,
+    "bookQty": 2485,
+    "bookValue": 25000.0,
+    "countedQty": 2437,
+    "physicalQty": 2459,
+    "physicalValue": 20765.0,
+    "netVarianceQty": -26,
+    "netVarianceValue": -4235.0,
+    "grossVarianceQty": 74,
+    "grossVarianceValue": 4575.0,
+    "countedVarianceValue": -5035.0,
+    "adjustedValue": 800.0,
+    "netReliabilityValue": 0.8306,
+    "grossReliabilityValue": 0.817,
+    "accurateLineCount": 5,
+    "materialLineCount": 3,
+    "countedOnlyCount": 1,
+    "bookOnlyCount": 0
+  },
+  "articles": {
+    "S-101": {"stockErp": 400, "compte": 400, "ajuste": 0, "ecartQte": 0, "ecartValeur": 0.0, "materiel": false},
+    "S-102": {"stockErp": 1200, "compte": 1180, "ajuste": 0, "ecartQte": -20, "ecartValeur": -80.0, "materiel": false},
+    "S-103": {"stockErp": 150, "compte": 150, "ajuste": 0, "ecartQte": 0, "ecartValeur": 0.0, "materiel": false},
+    "S-104": {"stockErp": 80, "compte": 60, "ajuste": 20, "ecartQte": 0, "ecartValeur": 0.0, "materiel": false},
+    "S-105": {"stockErp": 60, "compte": 35, "ajuste": 0, "ecartQte": -25, "ecartValeur": -1125.0, "materiel": true},
+    "S-106": {"stockErp": 30, "compte": 30, "ajuste": 0, "ecartQte": 0, "ecartValeur": 0.0, "materiel": false},
+    "S-107": {"stockErp": 50, "compte": 50, "ajuste": 0, "ecartQte": 0, "ecartValeur": 0.0, "materiel": false},
+    "S-108": {"stockErp": 500, "compte": 520, "ajuste": 0, "ecartQte": 20, "ecartValeur": 30.0, "materiel": false},
+    "S-109": {"stockErp": 12, "compte": 8, "ajuste": 2, "ecartQte": -2, "ecartValeur": -500.0, "materiel": false},
+    "S-110": {"stockErp": 3, "compte": 0, "ajuste": 0, "ecartQte": -3, "ecartValeur": -2700.0, "materiel": true},
+    "S-111": {"stockErp": 0, "compte": 4, "ajuste": 0, "ecartQte": 4, "ecartValeur": 140.0, "materiel": true}
+  },
+  "transferts": {
+    "S-107": {"valeurTransferee": 440.0, "emplacements": 2}
+  }
+}

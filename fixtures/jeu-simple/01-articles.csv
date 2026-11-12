@@ -1,0 +1,12 @@
+Numéro d'article;Nom du produit;Type produit;Catégorie;Programme;Unité;Prix standard (€)
+S-101;Aimant néodyme;Composant;ROTOR;M3;PCE;12,50
+S-102;Tôle statorique;Composant;STATOR;M3;PCE;4,00
+S-103;Fil de cuivre émaillé;Composant;STATOR;M3;KG;9,00
+S-104;Roulement 6205;Composant;ROTOR;M4;PCE;15,00
+S-105;Arbre moteur;Composant;ROTOR;M4;PCE;45,00
+S-106;Carter aluminium;Composant;CARTER;M3;PCE;80,00
+S-107;Connecteur haute tension;Composant;MEL;;PCE;22,00
+S-108;Carton d'emballage;Emballage;EMBALLAGE;;PCE;1,50
+S-109;Stator bobiné;Semi-fini;STATOR;M3;PCE;250,00
+S-110;Moteur complet;Produit fini;MOTEUR;M3;PCE;900,00
+S-111;Capteur de position;Composant;MEL;M3;PCE;35,00

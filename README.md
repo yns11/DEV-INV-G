@@ -183,7 +183,8 @@ frontend/                   React + TypeScript + Vite
 sql/00_unity_catalog.sql    Schéma, volume, tables Delta et vues analytiques
 jobs/                       Job Lakeflow de publication vers Delta
 fixtures/jeu-de-donnees/    Campagne de contrôle + calcul théorique indépendant
-tests/                      3460 contrôles ; 456 exigent un PostgreSQL, ignorés sinon
+fixtures/jeu-simple/        Petite campagne de démonstration, importable telle quelle
+tests/                      3538 contrôles ; 477 exigent un PostgreSQL, ignorés sinon
 docs/                       Analyse, architecture, déploiement, guide, Top 20
 databricks.yml              Asset Bundle (app + job)
 Makefile                    Points d'entrée développeur
@@ -205,6 +206,7 @@ Makefile                    Points d'entrée développeur
 | [`08-algorigrammes.md`](docs/08-algorigrammes.md) | Algorigrammes du processus actuel et du processus avec comptages avancés |
 | [`09-jeu-de-donnees-de-controle.md`](docs/09-jeu-de-donnees-de-controle.md) | Le jeu de données de contrôle, son arithmétique posée, et comment confronter l'application |
 | [`10-cahier-des-charges.md`](docs/10-cahier-des-charges.md) | Le besoin, indépendamment de cette implémentation : exigences, règles métier, recette, et ce qui reste à décider |
+| [`guide-rapide/`](docs/guide-rapide/guide-rapide.md) | Le guide rapide, écran par écran avec captures — en Markdown, en [PDF](docs/guide-rapide/guide-rapide.pdf) — et la [présentation](docs/guide-rapide/campagnes-inventaire.pptx) de l'application |
 
 ---
 
@@ -212,7 +214,7 @@ Makefile                    Points d'entrée développeur
 
 ```bash
 make help            # tous les points d'entrée
-make test            # 3460 contrôles ; 456 ignorés sans PostgreSQL
+make test            # 3538 contrôles ; 477 ignorés sans PostgreSQL
 make lint            # ruff + tsc
 make check           # les deux
 make dev-api         # API avec rechargement, port 8000

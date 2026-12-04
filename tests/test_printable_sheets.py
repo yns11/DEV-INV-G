@@ -342,55 +342,61 @@ class TestLignesViergesParSection:
 class TestWhichModesAreOffered:
     """The matrix: what a zone can be printed as, and when.
 
-    Two facts decide it — whether the zone has a pre-printed article list, and
-    whether anything has been counted yet. Everything else follows.
+    Three facts decide it — whether the zone was declared free entry, whether
+    its sheet actually carries article lines, and whether anything has been
+    counted yet. Everything else follows.
     """
 
     @pytest.mark.parametrize(
         "status", [CampaignStatus.COUNTING, CampaignStatus.ANALYSIS, CampaignStatus.CLOSED]
     )
     def test_a_listed_zone_prints_its_list_then_its_record(self, status):
-        assert available_print_modes(free_entry=False, status=status) == (
-            PrintMode.LIST, PrintMode.FILLED,
-        )
+        assert available_print_modes(
+            free_entry=False, has_list=True, status=status
+        ) == (PrintMode.LIST, PrintMode.FILLED)
 
     @pytest.mark.parametrize(
         "status", [CampaignStatus.COUNTING, CampaignStatus.ANALYSIS, CampaignStatus.CLOSED]
     )
     def test_a_free_entry_zone_prints_a_grid_then_its_record(self, status):
-        assert available_print_modes(free_entry=True, status=status) == (
-            PrintMode.BLANK, PrintMode.FILLED,
-        )
+        assert available_print_modes(
+            free_entry=True, has_list=False, status=status
+        ) == (PrintMode.BLANK, PrintMode.FILLED)
 
     def test_the_record_does_not_exist_before_the_count(self):
         for free_entry in (True, False):
-            assert PrintMode.FILLED not in available_print_modes(
-                free_entry=free_entry, status=CampaignStatus.PREPARATION
-            )
+            for has_list in (True, False):
+                assert PrintMode.FILLED not in available_print_modes(
+                    free_entry=free_entry, has_list=has_list,
+                    status=CampaignStatus.PREPARATION,
+                )
 
     def test_the_sheet_to_hand_out_exists_from_the_first_phase(self):
         """Paper is prepared *before* inventory day — that is the whole job."""
         assert available_print_modes(
-            free_entry=False, status=CampaignStatus.PREPARATION
+            free_entry=False, has_list=True, status=CampaignStatus.PREPARATION
         ) == (PrintMode.LIST,)
         assert available_print_modes(
-            free_entry=True, status=CampaignStatus.PREPARATION
+            free_entry=True, has_list=False, status=CampaignStatus.PREPARATION
         ) == (PrintMode.BLANK,)
 
     def test_a_listed_zone_is_never_offered_a_blank_grid(self):
         """It would ask the counter to rewrite a list the application holds."""
         assert print_refusal(
-            PrintMode.BLANK, free_entry=False, status=CampaignStatus.COUNTING
+            PrintMode.BLANK, free_entry=False, has_list=True,
+            status=CampaignStatus.COUNTING,
         )
 
-    def test_a_free_entry_zone_has_no_list_to_print(self):
+    def test_a_free_entry_zone_without_lines_has_no_list_to_print(self):
         assert print_refusal(
-            PrintMode.LIST, free_entry=True, status=CampaignStatus.COUNTING
+            PrintMode.LIST, free_entry=True, has_list=False,
+            status=CampaignStatus.COUNTING,
         )
 
     def test_an_allowed_mode_is_not_refused(self):
         assert print_refusal(
-            PrintMode.LIST, free_entry=False, status=CampaignStatus.PREPARATION
+            PrintMode.LIST, free_entry=False, has_list=True,
+            status=CampaignStatus.PREPARATION,
         ) is None
 
 

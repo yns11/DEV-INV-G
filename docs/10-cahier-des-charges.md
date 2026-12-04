@@ -1104,7 +1104,7 @@ réimplémentation perd en premier.
 |---|---|
 | **Aucun précomptage** | Les étapes 8 à 11 disparaissent. Rien d'autre ne change |
 | **Zone à comptage unique** | Une seule feuille ; aucun arbitrage ; l'étape 18 ne la concerne pas |
-| **Zone en saisie libre** | Aucune liste pré-imprimée ; le document produit est une grille vide ; à la lecture du scan, c'est le référentiel articles qui fait la garde |
+| **Zone en saisie libre** | Pas de liste pré-imprimée à la création ; le document produit est une grille vide — et sa liste dès que sa feuille porte des articles ; à la lecture du scan, c'est le référentiel articles qui fait la garde |
 | **Emplacement inventorié ailleurs** | Forçage au stock ERP au lieu d'un comptage — **réservé au cas sans preuve de comptage** |
 | **Campagne sans zones GENERIQUE** | Les étapes 5, 17 à 20 disparaissent |
 | **Comparaison de deux campagnes** | Parcours indépendant, exécutable **après** clôture des deux |

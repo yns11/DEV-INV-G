@@ -461,10 +461,16 @@ export interface ScanJob {
  * list with the quantity column empty (the sheet handed to a counter), `filled`
  * prints the counted quantities (the record). Which ones apply to a given zone
  * right now is decided server-side and arrives as `Zone.printModes`.
+ *
+ * `counter` n'est pas un quatrième document : c'est le choix « tout imprimer »
+ * d'une impression groupée — chaque zone dans sa feuille à compter, sa liste si
+ * elle en a une, sa grille vierge sinon. Le serveur le résout zone par zone ;
+ * il n'apparaît jamais dans `Zone.printModes`.
  */
-export type PrintMode = 'blank' | 'list' | 'filled'
+export type PrintMode = 'blank' | 'list' | 'filled' | 'counter'
 
 export const PRINT_MODE_LABELS: Record<PrintMode, string> = {
+  counter: 'Toutes les feuilles à compter — liste ou vierge selon la zone',
   blank: 'Feuille vierge — sans références',
   list: 'Feuille à compter — sans quantités',
   filled: 'Relevé — avec les quantités',

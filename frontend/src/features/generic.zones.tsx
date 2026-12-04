@@ -3,10 +3,10 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
-import type { Overview, PrintMode, Sheet, ZoneStatus, Zone } from '../lib/types'
+import type { Overview, Sheet, ZoneStatus, Zone } from '../lib/types'
 import { ZONE_STATUS_LABELS, percent, label as toLabel } from '../lib/format'
 import { DataGrid, type Column } from '../components/DataGrid'
-import { PrintModal } from '../components/PrintModal'
+import { PrintModal, batchPrintModes } from '../components/PrintModal'
 import { useFocusMode } from '../lib/focus'
 import { CreateZoneModal } from './zones'
 import { Alert, AsyncBoundary, Badge, Button, Card, EmptyState, Icons, Skeleton, useErrorToast, useToast } from '../components/ui'
@@ -127,16 +127,7 @@ export function ZonesTab({ campaignId, overview }: { campaignId: string; overvie
 
   // A batch print offers the modes at least one zone can actually produce, and
   // says how many sheets each would yield — the two are the same question.
-  const batch = useMemo(() => {
-    const counts = { blank: 0, list: 0, filled: 0 } as Record<PrintMode, number>
-    for (const zone of query.data ?? []) {
-      for (const mode of zone.printModes ?? []) counts[mode] = (counts[mode] ?? 0) + 1
-    }
-    const modes = (['list', 'blank', 'filled'] as PrintMode[]).filter(
-      (m) => (counts[m] ?? 0) > 0,
-    )
-    return { modes, counts }
-  }, [query.data])
+  const batch = useMemo(() => batchPrintModes(query.data ?? []), [query.data])
 
   // Combien de zones par étape, et lesquelles sont à l'écran. Les deux se
   // calculent d'un coup : une pilule qui annoncerait un nombre différent de ce

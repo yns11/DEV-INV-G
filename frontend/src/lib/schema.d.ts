@@ -2337,6 +2337,10 @@ export interface paths {
          * Imprimer toutes les feuilles d'un passage
          * @description The eve-of-inventory print: every zone the mode applies to, in zone order.
          *
+         *     ``mode=counter`` imprime **tout** : chaque zone dans sa feuille à compter —
+         *     sa liste sans quantités si elle en a une, sa grille vierge (``blankLines``
+         *     lignes, ou celles que la zone déclare) sinon — en un seul document.
+         *
          *     ``zoneIds`` narrows it to a selection. Reprinting one sector's sheets, or the
          *     four zones whose stack got soaked, is the common case the day after — and
          *     printing the whole site again to get them is how a second, contradictory
@@ -4478,7 +4482,7 @@ export interface components {
          * @description The three documents a sheet can be printed as.
          * @enum {string}
          */
-        PrintMode: "blank" | "list" | "filled";
+        PrintMode: "blank" | "list" | "filled" | "counter";
         /** Question */
         Question: {
             /** History */

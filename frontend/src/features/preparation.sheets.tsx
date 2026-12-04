@@ -3,12 +3,12 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { GRID_ROW_CEILING, api } from '../lib/api'
-import type { GridContract, Overview, PrintMode, Zone } from '../lib/types'
+import type { GridContract, Overview, Zone } from '../lib/types'
 import { qty } from '../lib/format'
 import { sectionColumn } from './sectionColumn'
 import { ImportPanel } from '../components/ImportPanel'
 import { DataGrid, type Column } from '../components/DataGrid'
-import { PrintModal } from '../components/PrintModal'
+import { PrintModal, batchPrintModes } from '../components/PrintModal'
 import { ZonesAdminGrid } from './zones'
 import { SheetLayoutModal } from './generic.layout'
 import { Alert, AsyncBoundary, Button, Card, ConfirmDelete, EmptyState, Icons, useErrorToast, useToast } from '../components/ui'
@@ -48,16 +48,15 @@ export function CountSheetsTab({
   // Which documents the whole set can produce, and how many sheets each would
   // yield. Computed from the zones themselves — the print matrix lives on the
   // server and arrives as `zone.printModes`, so this screen never guesses.
-  const batch = useMemo(() => {
-    const counts = { blank: 0, list: 0, filled: 0 } as Record<PrintMode, number>
-    for (const zone of zones.data ?? []) {
-      for (const mode of zone.printModes ?? []) counts[mode] = (counts[mode] ?? 0) + 1
-    }
-    const modes = (['list', 'blank', 'filled'] as PrintMode[]).filter(
-      (m) => (counts[m] ?? 0) > 0,
-    )
-    return { modes, counts }
-  }, [zones.data])
+  const batch = useMemo(() => batchPrintModes(zones.data ?? []), [zones.data])
+  // L'impression d'une sélection propose ce que **la sélection** peut
+  // produire — pas ce que le site entier peut produire.
+  const selectionBatch = useMemo(() => {
+    if (printZones === null) return null
+    const wanted = new Set(printZones)
+    return batchPrintModes((zones.data ?? []).filter((zone) => wanted.has(zone.id)))
+  }, [printZones, zones.data])
+  const printed = selectionBatch ?? batch
 
   return (
     <div className="stack">
@@ -174,8 +173,8 @@ export function CountSheetsTab({
       {(printing || printZones !== null) && (
         <PrintModal
           campaignId={campaignId}
-          modes={batch.modes}
-          zonesByMode={printZones === null ? batch.counts : undefined}
+          modes={printed.modes}
+          zonesByMode={printed.counts}
           zoneIds={printZones ?? undefined}
           onClose={() => {
             setPrinting(false)

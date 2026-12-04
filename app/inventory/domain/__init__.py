@@ -69,6 +69,8 @@ from .printing import (
     BLANK_ROWS_PER_SECTION,
     PrintMode,
     available_print_modes,
+    counter_mode,
+    has_article_lines,
     print_refusal,
 )
 from .quantities import quantize_money, quantize_qty, safe_ratio, to_decimal
@@ -109,7 +111,8 @@ __all__ = [
     "VarianceAnalysis", "VarianceLine", "Warehouse", "WipBreakdown", "Zone",
     "normalise_key",
     # printing
-    "BLANK_ROWS_PER_SECTION", "PrintMode", "available_print_modes", "print_refusal",
+    "BLANK_ROWS_PER_SECTION", "PrintMode", "available_print_modes", "counter_mode",
+    "has_article_lines", "print_refusal",
     # quantities
     "quantize_money", "quantize_qty", "safe_ratio", "to_decimal",
     # bom

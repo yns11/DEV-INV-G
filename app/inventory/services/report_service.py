@@ -15,7 +15,12 @@ from ..domain.models import (
     erp_journal_numbers,
     sheet_designation,
 )
-from ..domain.printing import PrintMode, print_refusal
+from ..domain.printing import (
+    PrintMode,
+    counter_mode,
+    has_article_lines,
+    print_refusal,
+)
 from ..domain.variance import at_standard_price
 from ..errors import NotFoundError, ValidationError
 from ..reporting.exports import (
@@ -71,18 +76,25 @@ class ReportService:
         if zone is None:
             raise NotFoundError("Zone introuvable.")
 
+        sheet_lines = ctx.sheets.list_sheet_lines(sheet_id)
+        has_list = has_article_lines(sheet_lines)
         refusal = print_refusal(
-            mode, free_entry=zone.free_entry, status=campaign.status
+            mode, free_entry=zone.free_entry, has_list=has_list,
+            status=campaign.status,
         )
         if refusal:
             raise ValidationError(refusal, zone=zone.code, mode=str(mode))
+        if mode is PrintMode.COUNTER:
+            resolved = counter_mode(free_entry=zone.free_entry, has_list=has_list)
+            assert resolved is not None  # print_refusal l'a déjà écarté
+            mode = resolved
 
         blank_lines = _validated_blank_lines(blank_lines, mode=mode)
         items = ctx.referentials.items_by_number(campaign.id)
         lines = (
             []
             if mode is PrintMode.BLANK
-            else _printable_lines(ctx.sheets.list_sheet_lines(sheet_id), items)
+            else _printable_lines(sheet_lines, items)
         )
         if mode is not PrintMode.BLANK and not lines:
             # A free-entry sheet nobody has typed into yet is the common case
@@ -142,15 +154,20 @@ class ReportService:
         This is what gets printed on the eve of the inventory — one job, one
         stack of paper, in zone order — and, once counted, what gets filed.
 
-        The batch only holds the zones the mode actually applies to: a free-entry
-        zone has no list to print without quantities, and a listed zone has no
-        business getting a blank grid. Silently mixing the two would hand out a
-        stack in which half the sheets ask the counter to rewrite a list the
-        application already has.
+        The batch only holds the zones the mode actually applies to: a zone with
+        no list has nothing to print without quantities, and a listed zone has
+        no business getting a blank grid.
+
+        ``mode=counter`` est l'impression « tout » : chaque zone dans **sa**
+        feuille à compter — sa liste sans quantités si elle en a une, sa grille
+        vierge sinon — en une seule pile, dans l'ordre des zones. Le mélange y
+        est voulu et résolu zone par zone : aucune ne reçoit de grille vierge
+        alors qu'elle a une liste.
         """
         ctx = self.ctx
         target_pass = SheetPass.PASS_1 if pass_no == 1 else SheetPass.PASS_2
-        blank_lines = _validated_blank_lines(blank_lines, mode=mode)
+        if mode is not PrintMode.COUNTER:
+            blank_lines = _validated_blank_lines(blank_lines, mode=mode)
         zones = ctx.sheets.list_zones(campaign.id)
         if zone_ids is not None:
             wanted = set(zone_ids)
@@ -174,18 +191,36 @@ class ReportService:
             sheet = sheets.get((zone.id, target_pass))
             if sheet is None:
                 continue
+            sheet_lines = lines_by_sheet.get(sheet.id, [])
+            has_list = has_article_lines(sheet_lines)
             refusal = print_refusal(
-                mode, free_entry=zone.free_entry, status=campaign.status
+                mode, free_entry=zone.free_entry, has_list=has_list,
+                status=campaign.status,
             )
             if refusal:
                 refusals.append(refusal)
                 continue
+            zone_mode = mode
+            zone_blank_lines = blank_lines
+            if mode is PrintMode.COUNTER:
+                resolved = counter_mode(
+                    free_entry=zone.free_entry, has_list=has_list
+                )
+                assert resolved is not None  # print_refusal l'a déjà écarté
+                zone_mode = resolved
+                # Le nombre de lignes n'est exigé que d'une grille vierge qui
+                # ne déclare pas les siennes : une pile sans aucune zone
+                # vierge n'a pas à le fournir.
+                zone_blank_lines = (
+                    blank_lines if zone_mode is PrintMode.LIST or zone.blank_rows
+                    else _validated_blank_lines(blank_lines, mode=zone_mode)
+                )
             lines = (
                 []
-                if mode is PrintMode.BLANK
-                else _printable_lines(lines_by_sheet.get(sheet.id, []), items)
+                if zone_mode is PrintMode.BLANK
+                else _printable_lines(sheet_lines, items)
             )
-            if mode is not PrintMode.BLANK and not lines:
+            if zone_mode is not PrintMode.BLANK and not lines:
                 continue
             documents.append(build_counting_sheet_pdf(
                 campaign_label=f"{campaign.code} — {campaign.label}",
@@ -196,9 +231,9 @@ class ReportService:
                 pass_no=pass_no,
                 lines=lines,
                 sheet_id=sheet.id,
-                mode=mode,
+                mode=zone_mode,
                 with_sources=with_sources,
-                blank_lines=blank_lines,
+                blank_lines=zone_blank_lines,
                 blank_rows=zone.blank_rows,
                 section_titles=zone.section_labels,
             ))
@@ -862,11 +897,13 @@ _MODE_LABELS = {
     PrintMode.BLANK: "sans références",
     PrintMode.LIST: "sans quantités",
     PrintMode.FILLED: "avec quantités",
+    PrintMode.COUNTER: "à compter (liste ou vierge)",
 }
 _MODE_SLUGS = {
     PrintMode.BLANK: "vierge",
     PrintMode.LIST: "a-compter",
     PrintMode.FILLED: "remplie",
+    PrintMode.COUNTER: "toutes-a-compter",
 }
 
 

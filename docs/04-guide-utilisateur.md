@@ -515,22 +515,38 @@ se compensent.
 
 **GENERIQUE → Imprimer les feuilles** produit un seul PDF, dans l'ordre des
 zones — à imprimer la veille. Le même bouton existe sur chaque feuille prise
-isolément, pour rééditer une page perdue.
+isolément, pour rééditer une page perdue, et **Imprimer la sélection** sur les
+zones cochées de la grille : la fenêtre ne propose alors que les documents que
+**ces** zones peuvent produire.
 
 Une feuille est **trois documents**, et l'écran n'offre que ceux qui existent :
 
 | Document | Pour quelle zone | Quand |
 |---|---|---|
-| **Sans quantités** — la liste d'articles, colonne de comptage vide | zone avec liste pré-imprimée | dès la préparation |
+| **Sans quantités** — la liste d'articles, colonne de comptage vide | toute zone dont la feuille porte des articles | dès la préparation |
 | **Sans références** — une grille vide, *n* lignes (10 à 180), ou le nombre déclaré par la zone section par section | zone en saisie libre | dès la préparation |
 | **Avec quantités** — le relevé de ce qui est revenu | les deux | à partir du comptage |
 
-Une zone dont la liste est connue ne se voit jamais proposer la grille vide :
-elle ferait réécrire à la main une liste que l'application détient déjà. Une
-zone en saisie libre n'a, symétriquement, aucune liste à imprimer.
+Une zone déclarée avec liste ne se voit jamais proposer la grille vide : elle
+ferait réécrire à la main une liste que l'application détient déjà.
 
-La feuille à compter reçoit quelques lignes libres par section — **5** en bord
-de ligne, **3** en WIP, **2** en WIP terminé : une pièce trouvée dans un coin
+**C'est la feuille qui dit s'il y a une liste, pas la case « saisie libre ».**
+Une zone créée en saisie libre à laquelle on a depuis posé des articles — par
+l'éditeur de mise en page, la saisie ligne à ligne ou la copie d'une campagne —
+s'imprime avec sa liste, et garde sa grille vide en second choix. Seule une
+zone en saisie libre dont la feuille ne porte encore aucun article n'a pas de
+liste à imprimer.
+
+**Tout imprimer d'un coup.** Quand les zones imprimées mélangent des zones à
+liste et des zones en saisie libre sans liste, la fenêtre propose en tête
+**Toutes les feuilles à compter** : une seule pile, dans l'ordre des zones, où
+chaque zone sort dans sa forme — sa liste sans quantités si elle en a une, sa
+grille vide sinon. Le nombre de lignes demandé ne sert qu'aux grilles vides des
+zones qui n'ont pas déclaré les leurs. Une zone déclarée avec liste qui n'en a
+encore aucune est laissée de côté : chargez d'abord sa liste.
+
+La feuille à compter reçoit quelques lignes libres par section — **4** en bord
+de ligne, **2** en WIP, **2** en WIP terminé : une pièce trouvée dans un coin
 doit avoir où être écrite. Le relevé rempli n'en reçoit aucune : inviter à
 écrire sur un relevé le rendrait discutable.
 

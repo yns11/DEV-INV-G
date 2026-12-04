@@ -27,7 +27,7 @@ from ..domain.models import (
     Item,
     sheet_designation,
 )
-from ..domain.printing import available_print_modes
+from ..domain.printing import available_print_modes, has_article_lines
 from ..domain.sheet_layout import subsections_of
 from ..domain.workflow import (
     derive_zone_status,
@@ -100,10 +100,17 @@ class GenericService:
                 # Which of the three printable documents this zone can produce
                 # right now. Derived server-side so the screen never re-implements
                 # the matrix and drifts from what the endpoint will accept.
+                # La liste se juge sur les lignes que portent ses feuilles, pas
+                # sur le drapeau « saisie libre » posé à la création.
                 "printModes": [
                     str(m)
                     for m in available_print_modes(
-                        free_entry=zone.free_entry, status=campaign.status
+                        free_entry=zone.free_entry,
+                        has_list=any(
+                            has_article_lines(lines.get(sheet.id, []))
+                            for sheet in zone_sheets
+                        ),
+                        status=campaign.status,
                     )
                 ],
                 "sheets": [

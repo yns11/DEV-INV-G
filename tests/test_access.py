@@ -25,7 +25,7 @@ from typing import Any, ClassVar, cast
 import pytest
 from conftest import with_access
 
-from inventory.domain.access import Role, restrict, role_of
+from inventory.domain.access import ADMINISTRATORS, Role, restrict, role_of
 from inventory.domain.enums import CampaignStatus
 from inventory.domain.models import Campaign, Manager
 from inventory.domain.workflow import mutability_of
@@ -186,6 +186,82 @@ class TestWhatOnlyTheOwnerMayDo:
             ctx.require_owner(camp, "déclarer les gestionnaires")
         message = str(caught.value)
         assert "gestionnaires" in message and CHEF in message
+
+
+class TestTheAdministrator:
+    """Un administrateur a, sur toute campagne, les droits de son propriétaire.
+
+    Y compris celles qu'il n'a pas créées — c'est tout l'objet : intervenir
+    quand le créateur n'est pas là, sans attendre d'être déclaré gestionnaire.
+    """
+
+    ADMIN: ClassVar[str] = "younes.elhachi1@emotors.com"
+
+    def test_il_est_dans_la_liste(self):
+        assert self.ADMIN in ADMINISTRATORS
+
+    def test_il_est_proprietaire_d_une_campagne_qu_il_n_a_pas_creee(self):
+        assert role_of(self.ADMIN, campaign(created_by=CHEF)) is Role.OWNER
+
+    def test_meme_sans_etre_declare_gestionnaire(self):
+        assert role_of(
+            self.ADMIN, campaign(created_by=CHEF), [manager(GEST)]
+        ) is Role.OWNER
+
+    def test_meme_declare_gestionnaire_inactif(self):
+        """Le désactiver sur une campagne ne lui retire rien."""
+        assert role_of(
+            self.ADMIN, campaign(), [manager(self.ADMIN, active=False)]
+        ) is Role.OWNER
+
+    def test_et_sur_une_campagne_sans_proprietaire(self):
+        assert role_of(self.ADMIN, campaign(created_by="")) is Role.OWNER
+
+    @pytest.mark.parametrize(
+        "ecriture",
+        ["Younes.ElHachi1@Emotors.com", "  younes.elhachi1@emotors.com  ",
+         "YOUNES.ELHACHI1@EMOTORS.COM"],
+    )
+    def test_la_casse_de_l_annuaire_ne_decide_pas(self, ecriture):
+        assert role_of(ecriture, campaign(created_by=CHEF)) is Role.OWNER
+
+    @pytest.mark.parametrize(
+        "voisin",
+        [
+            "younes.elhachi@emotors.com",        # sans le « 1 »
+            "younes.elhachi11@emotors.com",
+            "younes.elhachi1@emotors.com.fr",
+            "x.younes.elhachi1@emotors.com",
+            "younes.elhachi1@gmail.com",
+            "quelqu.un@emotors.com",             # même domaine
+        ],
+    )
+    def test_une_adresse_voisine_ne_gagne_rien(self, voisin):
+        """Une adresse entière, comparée à l'identique — ni préfixe ni domaine."""
+        assert role_of(voisin, campaign(created_by=CHEF)) is Role.READER
+
+    def test_il_ecrit_et_fait_ce_qui_est_reserve_au_proprietaire(self):
+        ctx, camp = context(self.ADMIN)
+        ctx.guard(camp, "items")
+        ctx.require_write(camp)
+        ctx.require_owner(camp, "déclarer les gestionnaires")
+        ctx.require_owner(camp, "supprimer une campagne")
+
+    def test_la_phase_s_applique_a_lui_comme_aux_autres(self):
+        """Personne n'écrit dans une campagne clôturée."""
+        ctx, camp = context(self.ADMIN, status=CampaignStatus.CLOSED)
+        with pytest.raises(FrozenError):
+            ctx.guard(camp, "items")
+
+    def test_la_liste_est_normalisee(self):
+        """Une entrée mal écrite ne correspondrait jamais à personne — en silence."""
+        for adresse in ADMINISTRATORS:
+            assert adresse == adresse.strip().lower()
+            assert adresse.count("@") == 1 and not adresse.startswith("@")
+
+    def test_la_liste_ne_s_allonge_pas_sans_qu_on_le_voie(self):
+        """Donner tous les droits est une décision : elle se relit ici."""
+        assert set(ADMINISTRATORS) == {self.ADMIN}
 
 
 class TestTheRoleIsResolvedOncePerCampaign:

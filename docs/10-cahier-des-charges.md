@@ -197,6 +197,14 @@ propriétaire de la sienne et simple lectrice de celle du trimestre précédent.
 | **Gestionnaire** | Déclaré par le propriétaire, par son identité, et **actif** | Charger, compter, ajuster, analyser, **changer de phase** |
 | **Lecteur** | Tout le reste | Consulter et exporter. Aucune écriture |
 
+Un quatrième cas se place **au-dessus des campagnes** : l'**administrateur de
+l'application**. Son adresse figure dans une liste fixée dans le code
+(`ADMINISTRATORS`, `domain/access.py`) — ni table, ni variable de déploiement —
+et il est traité comme le propriétaire de **toute** campagne, quels qu'en soient
+le créateur et les gestionnaires. La comparaison porte sur l'adresse entière,
+insensible à la casse ; jamais sur un domaine ni un préfixe. La barrière de
+phase s'applique à lui comme aux autres. **[CO]** — `domain/access.py`.
+
 ## B.2 Les deux actions réservées au propriétaire
 
 | Action | Justification retrouvée |

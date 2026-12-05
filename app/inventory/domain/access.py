@@ -34,6 +34,20 @@ aux gestionnaires autant qu'au propriétaire. Le passage en comptage se fait à
 six heures du matin le jour J, et exiger que le propriétaire soit devant son
 écran à ce moment-là ferait de cette règle une gêne plutôt qu'une garantie.
 
+**Et un administrateur, au-dessus des campagnes.** Les trois rôles se jouent
+campagne par campagne. Il faut pourtant quelqu'un qui puisse intervenir sur une
+campagne qu'il n'a pas créée — son créateur est absent le jour J, ou a quitté le
+site — sans attendre d'y être déclaré. :data:`ADMINISTRATORS` nomme ces
+personnes ; elles ont, sur **toute** campagne, les droits de son propriétaire.
+
+La liste est dans le code, et c'est voulu : ni table à migrer, ni variable à
+passer au déploiement — deux endroits où elle pourrait différer d'un
+environnement à l'autre sans que personne le voie. L'allonger est une
+modification relue, tracée par git, et livrée avec l'application.
+
+La barrière de **phase**, elle, ne cède devant personne : un administrateur
+n'écrit pas plus qu'un autre dans une campagne clôturée.
+
 Ce module est pur : il ne connaît ni la base ni HTTP, et se teste avec trois
 objets construits à la main.
 """
@@ -46,7 +60,18 @@ from enum import StrEnum
 from .models import Campaign, Manager
 from .workflow import Editable
 
-__all__ = ["Role", "role_of", "restrict"]
+__all__ = ["ADMINISTRATORS", "Role", "role_of", "restrict"]
+
+
+#: Les administrateurs de l'application : propriétaires de **toutes** les
+#: campagnes, y compris celles qu'ils n'ont pas créées.
+#:
+#: Des adresses entières, en minuscules, comparées à l'identique après
+#: normalisation — jamais un domaine, jamais un préfixe : « tout ce qui finit
+#: par @… » ferait d'un homonyme, ou du prochain arrivant, un administrateur.
+ADMINISTRATORS: frozenset[str] = frozenset({
+    "younes.elhachi1@emotors.com",
+})
 
 
 class Role(StrEnum):
@@ -92,6 +117,9 @@ def role_of(
     retirer quelqu'un sans effacer la trace de son passage, et l'écran présente
     l'interrupteur comme tel.
 
+    Un administrateur (:data:`ADMINISTRATORS`) est propriétaire de toute
+    campagne, quels que soient son créateur et ses gestionnaires.
+
     Une campagne sans propriétaire enregistré — il n'y en a que d'avant que
     l'identité soit tracée — laisse le rôle se jouer sur les seuls
     gestionnaires. Traiter l'absence comme un accord général rouvrirait
@@ -100,6 +128,8 @@ def role_of(
     who = _identity(actor)
     if not who:
         return Role.READER
+    if who in ADMINISTRATORS:
+        return Role.OWNER
     if who == _identity(campaign.created_by):
         return Role.OWNER
     if any(m.active and _identity(m.actor) == who for m in managers):

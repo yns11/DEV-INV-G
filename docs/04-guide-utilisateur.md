@@ -392,6 +392,14 @@ tous les boutons d'écriture sont désactivés et une bande le dit. Décocher
 **Elle résout « Mon périmètre »** sans que le navigateur n'ait jamais à nommer
 un gestionnaire.
 
+**Les administrateurs de l'application** font exception à cette règle : ils ont,
+sur **toutes** les campagnes — y compris celles qu'ils n'ont pas créées et où
+ils ne sont pas déclarés — les droits du créateur, déclaration des gestionnaires
+et suppression comprises. Leur liste est fixée dans le code de l'application
+(`domain/access.py`), pas dans un écran : l'allonger est une modification
+livrée avec l'application. Une campagne clôturée leur reste fermée en écriture
+comme à tout le monde.
+
 Deux choses restent au seul créateur de la campagne : cette page — un
 gestionnaire qui pourrait en déclarer d'autres s'accorderait le droit d'en
 accorder — et la suppression de la campagne. Tout le reste, y compris le passage

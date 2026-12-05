@@ -574,6 +574,54 @@ class JournalRepository(_Base):
         if n == 0:
             raise NotFoundError("Ligne de journal introuvable.", lineId=line_id)
 
+    def lift_book_enforcement(
+        self,
+        campaign_id: str,
+        journal_ids: Sequence[str],
+        *,
+        actor: str,
+        conn: psycopg.Connection | None = None,
+    ) -> int:
+        """Lever le forçage au stock ERP — parce qu'un comptage réel arrive.
+
+        Le forçage pose le stock ERP comme valeur **manuelle** sur chaque ligne,
+        et une valeur manuelle prime sur une valeur importée : sans ce ménage,
+        l'import d'un journal sur un emplacement forcé rangeait le comptage à
+        côté du chiffre de l'ERP et gardait le chiffre de l'ERP. Le journal
+        s'affichait « posté » avec des quantités que personne n'avait comptées.
+
+        Seules les lignes que le forçage a écrites partent (``source = SYSTEM``).
+        Une ligne corrigée à la main depuis porte ``MANUAL`` et reste : c'est une
+        décision humaine, et aucun import n'en efface.
+
+        La date de postage part avec : elle datait le forçage, et le statut que
+        l'import pose ensuite dit, lui, si l'ERP a posté ce comptage-ci.
+
+        :returns: le nombre de lignes forcées retirées.
+        """
+        if not journal_ids:
+            return 0
+        owns = conn is None
+        ctx = self.db.transaction() if owns else _NullContext(conn)
+        with ctx as connection, connection.cursor() as cur:
+            cur.execute(
+                "UPDATE count_journal_line l SET deleted_at = now(), updated_by = %s "
+                "FROM count_journal j "
+                "WHERE j.id = l.journal_id AND j.campaign_id = %s "
+                "AND j.id = ANY(%s::uuid[]) AND j.status = 'BOOK_ENFORCED' "
+                "AND l.source = 'SYSTEM' AND l.deleted_at IS NULL",
+                (actor, campaign_id, list(journal_ids)),
+            )
+            removed = cur.rowcount
+            cur.execute(
+                "UPDATE count_journal SET posted_at = NULL, updated_by = %s, "
+                "updated_at = now(), row_version = row_version + 1 "
+                "WHERE campaign_id = %s AND id = ANY(%s::uuid[]) "
+                "AND status = 'BOOK_ENFORCED'",
+                (actor, campaign_id, list(journal_ids)),
+            )
+        return removed
+
     def replace_lines_for_journal(
         self,
         journal_id: str,

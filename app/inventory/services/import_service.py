@@ -707,11 +707,22 @@ class ImportService:
         # Ce que l'application tient *avant* de recharger, lu maintenant parce
         # qu'après il sera trop tard : c'est le terme de comparaison du contrôle
         # aller-retour, plus bas.
+        #
+        # Les lignes qu'un **forçage au stock ERP** a écrites n'en font pas
+        # partie : ce n'est pas un chiffre que l'application a calculé, c'est
+        # celui de l'ERP recopié faute de comptage. Quand le comptage arrive,
+        # il le remplace — voir plus bas — et annoncer « la valeur de
+        # l'application est conservée » serait alors faux deux fois.
+        enforced_ids = {
+            j.id for j in journals.values()
+            if j.status is JournalStatus.BOOK_ENFORCED
+        }
         held: dict[tuple[str, str], Decimal] = {
             (journal_id, line.item_number): line.qty_manual
             for journal_id, group in ctx.journals.lines_by_journal(campaign.id).items()
             for line in group
             if line.qty_manual is not None
+            and not (journal_id in enforced_ids and line.source is DataSource.SYSTEM)
         }
 
         keys_in_file = {
@@ -845,6 +856,32 @@ class ImportService:
             outcome.warnings.extend(findings)
 
             touched = sorted(posted_flags)
+
+            # Un comptage réel l'emporte sur une reprise du chiffre ERP. Un
+            # emplacement forcé qui reçoit des lignes comptées cesse de l'être :
+            # ses lignes forcées partent, et ce que le fichier rapporte devient
+            # son comptage — y compris l'absence d'un article, qui n'y est donc
+            # plus compté. Le dire est la moitié du geste : le journal change de
+            # statut et de chiffres, et personne ne l'a demandé explicitement.
+            lifted = [jid for jid in touched if jid in enforced_ids]
+            if lifted:
+                ctx.journals.lift_book_enforcement(
+                    campaign.id, lifted, actor=ctx.actor, conn=conn
+                )
+                for jid in lifted:
+                    journal = _journal_by_id(journals, jid)
+                    if journal is None:  # pragma: no cover - defensive
+                        continue
+                    outcome.warnings.append(
+                        RowError(
+                            0, "location_id", str(journal.key),
+                            f"L'emplacement {journal.key} était forcé au stock "
+                            "ERP : le forçage est levé et les quantités comptées "
+                            "du fichier s'appliquent. Un article du stock ERP "
+                            "absent du fichier n'y est plus compté.",
+                        )
+                    )
+
             ctx.journals.replace_imported_lines(
                 campaign.id, touched, lines, conn=conn
             )
@@ -886,13 +923,19 @@ class ImportService:
                 summary=(
                     f"Import de {len(lines)} ligne(s) de comptage sur "
                     f"{len(touched)} journal(aux) ; {len(to_create)} journal(aux) "
-                    f"créé(s) automatiquement ; {len(fully_posted)} posté(s)."
+                    f"créé(s) automatiquement ; {len(fully_posted)} posté(s)"
+                    + (
+                        f" ; forçage au stock ERP levé sur {len(lifted)} "
+                        "journal(aux)."
+                        if lifted else "."
+                    )
                 ),
                 after={
                     "lines": len(lines),
                     "journalsTouched": len(touched),
                     "journalsCreated": len(to_create),
                     "journalsPosted": len(fully_posted),
+                    "bookEnforcementLifted": lifted,
                     "disabledLocationsSkipped": sorted(str(k) for k in disabled),
                     "erpJournals": len(erp_journals),
                 },

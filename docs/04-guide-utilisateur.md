@@ -953,6 +953,21 @@ chiffre ERP **sans preuve de comptage**. Pour un emplacement que vous avez
 réellement compté avant le jour J, passez par les comptages avancés : forcer au
 stock ERP effacerait le résultat de son inventaire.
 
+**Un comptage importé ensuite l'emporte.** Si un journal de comptage arrive
+pour un emplacement forcé, le forçage est **levé** : les lignes forcées sont
+retirées et les quantités du fichier deviennent le comptage. Le journal passe à
+« posté » si l'ERP l'a posté, sinon à « en cours », et le rapport d'import le
+signale emplacement par emplacement. Trois conséquences à connaître :
+
+- un article présent au stock ERP mais **absent du fichier** n'est plus compté
+  à cet emplacement — le fichier est le comptage, et ce qu'il ne rapporte pas
+  n'a pas été vu ;
+- une ligne **corrigée à la main** après le forçage est conservée et prime sur
+  le fichier, comme toute correction manuelle ;
+- un emplacement forcé que le fichier ne contient pas reste forcé.
+
+Pour revenir au chiffre de l'ERP, forcez de nouveau le journal.
+
 ### 2.8 Compter les zones GENERIQUE
 
 **Deux affichages, au choix, mémorisé.** *Icônes* donne une carte par zone, ses

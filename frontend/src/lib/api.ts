@@ -65,6 +65,7 @@ import type {
   AssistantAnswer,
   AssistantProfiles,
   AssistantTurn,
+  Snapshot,
 } from './types'
 
 export class ApiError extends Error {
@@ -280,6 +281,26 @@ export const api = {
     request<AuditEvent[]>(`/campaigns/${id}/audit${qs(params)}`),
   importHistory: (id: string) =>
     request<Array<Record<string, unknown>>>(`/campaigns/${id}/imports`),
+
+  // ------------------------------------------------- points de restauration
+  /** Les états gardés de la campagne, du plus récent au plus ancien. */
+  snapshots: (id: string) => request<Snapshot[]>(`/campaigns/${id}/snapshots`),
+  /** Poser un repère à la main, avant un geste dont on n'est pas sûr. */
+  createSnapshot: (id: string, label: string) =>
+    request<Snapshot>(`/campaigns/${id}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({ label }),
+    }),
+  /** Ramener la campagne à l'état d'un point — phase comprise. */
+  restoreSnapshot: (id: string, snapshotId: string) =>
+    request<{ snapshotId: string; undoSnapshotId: string | null; status: string; rows: number }>(
+      `/campaigns/${id}/snapshots/${snapshotId}/restore`,
+      { method: 'POST' },
+    ),
+  deleteSnapshot: (id: string, snapshotId: string) =>
+    request<{ deleted: boolean }>(`/campaigns/${id}/snapshots/${snapshotId}`, {
+      method: 'DELETE',
+    }),
   /**
    * Les scans archivés de la campagne — une ligne par document déposé.
    *
@@ -611,6 +632,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ journalIds, status }),
     }),
+  /** Supprime des journaux de comptage et leurs lignes ; l'emplacement reste. */
+  deleteJournals: (id: string, journalIds: string[]) =>
+    request<{ deleted: number; linesRemoved: number }>(
+      `/campaigns/${id}/counting/journals/delete`,
+      { method: 'POST', body: JSON.stringify({ journalIds }) },
+    ),
   saveJournalLine: (id: string, journalId: string, body: {
     lineId?: string | null
     itemNumber: string

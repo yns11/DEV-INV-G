@@ -10,7 +10,13 @@ from ...domain.enums import JournalStatus
 from ...domain.models import LocationKey
 from ...services import CountingService
 from ..deps import CampaignDep, Ctx, counting_service, resolve_perimeter
-from ..schemas import JournalLineRequest, JournalStatusRequest, LocationStatusRequest
+from ..responses import JournalsDeletedResponse
+from ..schemas import (
+    JournalDeleteRequest,
+    JournalLineRequest,
+    JournalStatusRequest,
+    LocationStatusRequest,
+)
 
 router = APIRouter(prefix="/campaigns/{campaign_id}/counting", tags=["comptage"])
 
@@ -79,6 +85,22 @@ def set_status(
     """
     count = service.set_status(campaign, payload.journal_ids, payload.status)
     return {"updated": count}
+
+
+@router.post(
+    "/journals/delete",
+    summary="Supprimer des journaux de comptage",
+    responses={200: {"model": JournalsDeletedResponse}},
+)
+def delete_journals(
+    campaign: CampaignDep, payload: JournalDeleteRequest, service: Service
+) -> dict[str, int]:
+    """Supprime les journaux sélectionnés et leurs lignes comptées.
+
+    L'emplacement reste dans le périmètre, sans journal : un nouvel import lui
+    en recrée un. Un journal scellé est refusé.
+    """
+    return service.delete_journals(campaign, payload.journal_ids)
 
 
 @router.post("/journals/{journal_id}/lines", summary="Créer ou corriger une ligne")

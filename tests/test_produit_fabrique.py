@@ -225,7 +225,7 @@ class TestLeChargementPasseParLePipelineDesGrilles:
 class TestIlSeChargeSurUneCampagneDejaGelee:
     """La raison d'être de la table à part.
 
-    Le référentiel articles gèle à l'entrée en comptage. Une colonne d'`item`
+    Le référentiel articles gèle à l'entrée en analyse. Une colonne d'`item`
     serait donc arrivée trop tard pour les campagnes qu'on analyse aujourd'hui —
     c'est-à-dire précisément celles où ce rattachement sert.
     """
@@ -242,14 +242,14 @@ class TestIlSeChargeSurUneCampagneDejaGelee:
 
         assert outcome.rows_accepted == 1
 
-    def test_le_referentiel_articles_lui_est_bien_ferme_au_comptage(
+    def test_le_referentiel_articles_lui_est_bien_ferme_en_analyse(
         self, service, campaign
     ):
         """Le contraste qui donne son sens au contrôle précédent : au même
         statut, le référentiel articles refuse ce que celui-ci accepte."""
         with pytest.raises(FrozenError):
             service.import_items(
-                _campaign(campaign.id, CampaignStatus.COUNTING), mode="paste",
+                _campaign(campaign.id, CampaignStatus.ANALYSIS), mode="paste",
                 text="Article\tDésignation\nP-NEUF\tQuelque chose\n",
             )
 

@@ -227,7 +227,7 @@ flowchart TD
     L4 --> L8[Baliser physiquement]
     L8 --> E
 
-    C{Passer en comptage ?} -->|oui| D[COMPTAGE<br/>référentiels gelés]
+    C{Passer en comptage ?} -->|oui| D[COMPTAGE<br/>seuils gelés]
     D --> GEN[Ouvrir le comptage général]
     GEN --> G2[Charger l'ERP général]
 

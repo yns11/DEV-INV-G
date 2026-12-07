@@ -52,13 +52,29 @@ class TestFreezeMatrix:
         assert editable.items and editable.boms and editable.thresholds
         assert not editable.count_journals and not editable.adjustments
 
-    def test_counting_freezes_referentials_but_keeps_zones_open(self):
+    def test_counting_freezes_thresholds_but_keeps_zones_open(self):
         """The spec explicitly keeps GENERIQUE sheets creatable during counting."""
         editable = mutability_of(CampaignStatus.COUNTING)
-        assert not editable.items and not editable.boms and not editable.thresholds
+        assert not editable.thresholds
         assert editable.zones and editable.count_sheets and editable.count_journals
         assert editable.book_stock
         assert editable.early_counts
+
+    def test_articles_and_boms_stay_correctable_during_counting(self):
+        """C'est en comptant qu'on découvre ce qui manque au référentiel.
+
+        Un assemblage sans nomenclature se voyait écarté du journal consolidé
+        faute de pouvoir charger la structure qui lui manquait : les
+        nomenclatures gelaient à l'entrée en comptage, avec les seuils.
+        """
+        editable = mutability_of(CampaignStatus.COUNTING)
+        assert editable.items and editable.boms
+
+    def test_they_freeze_when_the_analysis_starts(self):
+        """À partir de là, les écarts sont ce qu'on explique : ils ne bougent plus."""
+        for status in (CampaignStatus.ANALYSIS, CampaignStatus.CLOSED):
+            editable = mutability_of(status)
+            assert not editable.items and not editable.boms
 
     def test_the_early_count_opens_in_preparation(self):
         """Un précomptage se fait **avant** le jour J, donc avant le comptage.

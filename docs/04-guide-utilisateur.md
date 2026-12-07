@@ -106,8 +106,10 @@ tient à deux cents campagnes.
 PRÉPARATION ──────► COMPTAGE ──────► ANALYSE & AJUSTEMENTS ──────► CLÔTURE
      │                  │                      │                      │
  référentiels     stock ERP gelé       journaux gelés          tout gelé
- seuils           journaux + feuilles    ajustements
- zones            consolidation          causes
+ seuils           journaux + feuilles    référentiels gelés
+ zones            consolidation          ajustements
+                  référentiels           causes
+                  encore corrigeables
 ```
 
 Le passage à l'étape suivante est **irréversible** et gèle des données. L'écran
@@ -576,7 +578,10 @@ deux lignes diviserait par deux le nombre de lignes par page.
 ### 1.9 Passer en comptage
 
 Le bouton **Passer à « Comptage »** ouvre un écran qui liste ce qui sera gelé :
-articles, nomenclatures, seuils. Les zones GENERIQUE, elles, restent créables.
+les seuils. Les zones GENERIQUE restent créables, et **les articles et les
+nomenclatures restent corrigeables** pendant tout le comptage : c'est en
+comptant qu'on découvre l'article qui manque au référentiel ou l'assemblage sans
+nomenclature. Ils gèlent à l'entrée en analyse.
 
 ---
 
@@ -965,6 +970,22 @@ emplacement scellé, la pièce n'a pas bougé : il n'y a pas de déplacement à
 montrer. Ces emplacements-là sont résumés dans un bandeau au-dessus de la liste,
 avec le journal retenu et celui qui ne l'est pas — c'est le seul renseignement
 utile, et sans lui les retirer de la liste les cacherait.
+
+### 2.6 bis Supprimer des journaux de comptage
+
+**Journaux de comptage** : cochez les journaux, puis **Supprimer**, et confirmez.
+
+Les journaux partent avec leurs lignes comptées — importées comme saisies à la
+main — et sortent de l'avancement et des écarts. **Leurs emplacements restent
+dans le périmètre**, sans journal : un nouvel import leur en recrée un. C'est ce
+qui distingue ce geste de la désactivation d'un emplacement (2.3) : supprimer un
+journal dit « ce comptage n'a pas eu lieu », pas « cet emplacement n'est pas à
+compter ».
+
+Possible pendant le comptage seulement. Un journal **scellé** est refusé : il
+porte la référence d'un comptage avancé, et se descelle d'abord. La piste
+d'audit garde l'emplacement, le statut et le nombre de lignes de chaque journal
+supprimé, et un point de restauration est pris juste avant.
 
 ### 2.7 bis Emplacements inventoriés ailleurs
 
@@ -1547,6 +1568,63 @@ montre est, par construction, ce qui s'est passé.
 L'onglet **Historique des imports** conserve la provenance de chaque chargement :
 fichier, empreinte, volumes acceptés et rejetés.
 
+### Revenir en arrière — les points de restauration
+
+**Journal d'audit → Points de restauration.**
+
+L'application garde l'**état complet de la campagne** avant chaque étape, et
+permet d'y revenir. C'est le seul retour en arrière de l'application, et il
+couvre tout ce qui écrit sur la campagne, quelle que soit la source de la
+donnée :
+
+- un import — fichier, **collage**, lecture ERP, reprise d'une autre campagne ;
+- un changement de phase ;
+- une consolidation, un reclassement, une validation d'arbitrages en lot ;
+- une action en lot : journaux postés, forcés ou supprimés, emplacements
+  désactivés, zones supprimées, exclusions d'articles ;
+- les saisies et corrections ligne à ligne — pour elles, un point au plus
+  **toutes les cinq minutes**, sans quoi une journée de saisie remplirait la
+  liste de points qui ne diffèrent que d'une case.
+
+Chaque point porte ce qu'on **s'apprêtait à faire** quand il a été pris —
+« Avant : importer un collage depuis Excel — Journaux de comptage » — la phase
+de la campagne à cet instant, son auteur et son heure. Deux états identiques ne
+font qu'un point : un import refusé n'en laisse pas.
+
+**Revenir à cet état** remet la campagne exactement là, après confirmation :
+
+- la **phase** revient avec le reste. C'est le seul moyen de repasser de
+  l'analyse au comptage, ou du comptage à la préparation ;
+- référentiels, stock ERP, journaux, feuilles, arbitrages, consolidation,
+  ajustements et causes reprennent leur contenu d'alors ;
+- tout ce qui a été fait depuis est défait.
+
+**Un retour se défait.** Un point est pris juste avant, étiqueté « Avant :
+retour au point… » : y revenir remet la campagne dans l'état qu'on vient de
+quitter.
+
+Ce qui ne revient **jamais** en arrière : le journal d'audit, qui garde tout —
+retour compris ; les pièces archivées (scans, fichiers chargés) ; le code et le
+libellé de la campagne ; ce qui a été publié vers Unity Catalog, à republier.
+
+**Poser un point maintenant** en ajoute un à la main, avec un libellé, avant un
+geste dont on n'est pas sûr. Ces repères ont leur propre quota : les points
+automatiques ne les chassent pas.
+
+Qui peut quoi : tout le monde lit la liste ; qui peut modifier la campagne peut
+poser un point ; **revenir à un point est réservé au créateur de la campagne et
+aux administrateurs de l'application**. Une campagne **clôturée** ne se ramène
+en arrière que par un administrateur.
+
+La liste garde les 60 points automatiques les plus récents et 20 repères posés
+à la main. Une table qui n'a pas changé d'un point à l'autre n'est stockée
+qu'une fois.
+
+> Ces points portent sur **une** campagne et vivent dans la base de
+> l'application. Ils ne remplacent pas la restauration de la base elle-même
+> (guide de déploiement, § 9.2), seule à pouvoir revenir avant une migration ou
+> une suppression de campagne.
+
 ### Retrouver le fichier d'origine
 
 Le nom du fichier y est **cliquable** quand l'original a été conservé : il se
@@ -1567,10 +1645,16 @@ qui est conservée quand plusieurs feuilles ont été scannées d'un coup.
 
 ## 7. Questions fréquentes
 
-**Puis-je modifier un article après le passage en comptage ?**
-Non. Les référentiels sont gelés pour que les exceptions signalées pendant le
-comptage soient exactement celles de l'analyse. Créez une nouvelle campagne, ou
-traitez le cas côté comptage (reclassement d'une ligne, correction manuelle).
+**Puis-je modifier un article ou une nomenclature après le passage en comptage ?**
+Oui, pendant tout le comptage : c'est là qu'on découvre l'article qui manque ou
+l'assemblage sans nomenclature. Attention, une correction déplace les écarts
+déjà affichés — un prix, un type d'article, une structure entrent dans leur
+calcul. Les deux référentiels gèlent à l'entrée en analyse, pour que les écarts
+qu'on explique ne bougent plus ; les seuils, eux, gèlent dès le comptage.
+
+**J'ai fait une erreur : puis-je revenir en arrière ?**
+Oui. **Journal d'audit → Points de restauration** garde l'état de la campagne
+avant chaque étape ; revenir à un point remet tout, phase comprise. Voir § 6.
 
 **J'ai rechargé l'export ERP, mes corrections ont-elles disparu ?**
 Non. Les corrections vivent dans une colonne distincte de la valeur importée.

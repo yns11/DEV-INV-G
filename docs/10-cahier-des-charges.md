@@ -714,6 +714,15 @@ posée explicitement et à trois reprises (`guide §1.6`, `§2.1`, `§2.9`).
 - **Le journal est exportable au format d'import ERP** : il s'importe au lieu d'être recopié à la main.
 - **Statut** : **[CO]** — `domain/consolidation.py`, `test_domain_consolidation.py`.
 
+### EX-RET-1 — Revenir à un état antérieur de la campagne
+- **Besoin exprimé** : *« Enregistre chaque étape pour pouvoir revenir en arrière directement de l'application, y compris des données qui viennent d'un Copier / Coller au lieu d'un vrai import. »* (7 décembre 2026)
+- **Origine** : une campagne passée en analyse trop tôt, des journaux chargés par erreur, des emplacements retirés. L'application n'avait aucun retour en arrière ; il a fallu restaurer la **base entière** à un instant passé.
+- **Ce qui est gardé** : l'état complet de la campagne — toutes ses tables, sa phase, ses dates de gel — **avant** chaque étape. La source de la donnée ne compte pas : c'est l'état qui est gardé, pas le geste.
+- **Couverture** : *toute* route d'écriture d'une campagne passe par la prise d'un point. Chacune est classée — étape (un point à chaque fois), retouche (un point au plus toutes les cinq minutes), ou sans objet avec sa raison ; une route non classée est traitée comme une étape. De même *toute* table du schéma est soit gardée, soit nommément écartée. Les deux listes sont vérifiées contre l'application et la base réelles.
+- **Retour** : remet la campagne exactement dans l'état du point, phase comprise ; réservé au propriétaire, et aux administrateurs pour une campagne clôturée ; **réversible** — un point est pris juste avant.
+- **Ce qui ne revient pas** : la piste d'audit, les pièces archivées, l'identité de la campagne, les publications Unity Catalog.
+- **Statut** : **[CO]** — `domain/snapshots.py`, `services/snapshot_service.py`, migration 036, `test_points_de_restauration.py`.
+
 ### EX-CONS-2 — Signaler un WIP sans nomenclature, sans bloquer
 - **Cas le plus fréquent** : un assemblage compté en WIP n'a aucune structure, donc il ne peut pas être éclaté en composants.
 - **Il ne bloque plus la consolidation** (décision du 7 décembre 2026) : le jour J, quatre assemblages sans structure arrêtaient le journal de tout l'emplacement. Sa quantité est **écartée du journal** et **signalée** — article, zones, quantité — à l'écran, dans le calcul enregistré et dans la piste d'audit.
@@ -1079,7 +1088,8 @@ réimplémentation perd en premier.
   5. Préparer les feuilles : zones, listes, sections, sous-sections, en-têtes
   6. Déclarer les gestionnaires et leurs périmètres
   7. Imprimer les feuilles                                (la veille)
-  ──► Passage en Comptage : gel des référentiels et des seuils
+  ──► Passage en Comptage : gel des seuils (articles et nomenclatures restent
+      corrigeables jusqu'à l'analyse — décision du 7 décembre 2026)
 
 [Comptage — précomptages]          (facultatif ; sautable entièrement)
   8. Compter et poster les journaux dans l'ERP

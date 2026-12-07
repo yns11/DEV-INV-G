@@ -731,14 +731,18 @@ export function ConfirmDelete({
         ) : (
           <p className="subtle">Rien d’autre ne disparaît avec.</p>
         )}
+        {/* Ce geste n'avait aucun retour. Il en a un depuis que l'application
+            garde l'état de la campagne avant chaque étape : le dire ici, c'est
+            dire où aller si l'on s'est trompé. */}
         <Alert
           tone={reversible ? 'info' : 'warning'}
-          title={reversible ? 'Rattrapable' : 'Sans retour depuis l’application'}
+          title={reversible ? 'Rattrapable' : 'Se défait par un point de restauration'}
         >
           {reversible
             ? 'Rechargez la source pour revenir à l’état actuel.'
-            : 'Rien dans l’écran ne défait ce geste : ce qui est saisi à la main ' +
-              'devra être ressaisi.'}
+            : 'Aucun bouton « annuler » : pour revenir en arrière, ouvrez ' +
+              '« Journal d’audit → Points de restauration » et revenez au point ' +
+              'pris avant ce geste. Toute la campagne revient alors à cet état.'}
         </Alert>
       </div>
     </Modal>

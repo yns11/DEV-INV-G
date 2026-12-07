@@ -32,14 +32,16 @@ import {
   useToast,
 } from '../components/ui'
 import { DataGrid, type Column } from '../components/DataGrid'
+import { RestorePoints } from './audit.snapshots'
 
-type Tab = 'events' | 'imports' | 'scans'
+type Tab = 'restore' | 'events' | 'imports' | 'scans'
 
 const ACTION_TONE: Record<string, string> = {
   CREATE: 'success',
   UPDATE: 'accent',
   DELETE: 'danger',
   STATUS_CHANGE: 'info',
+  RESTORE: 'danger',
   IMPORT: 'accent',
   EXPORT: 'neutral',
   FREEZE: 'warning',
@@ -59,10 +61,12 @@ export function Audit() {
         onChange={setTab}
         tabs={[
           { id: 'events', label: 'Journal d’audit' },
+          { id: 'restore', label: 'Points de restauration' },
           { id: 'imports', label: 'Historique des imports' },
           { id: 'scans', label: 'Scans archivés' },
         ]}
       />
+      {tab === 'restore' && <RestorePoints overview={overview} />}
       {tab === 'events' && <Events campaignId={campaignId} />}
       {tab === 'imports' && <Imports campaignId={campaignId} />}
       {tab === 'scans' && <Scans campaignId={campaignId} />}

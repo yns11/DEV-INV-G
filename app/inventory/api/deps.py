@@ -10,7 +10,9 @@ from fastapi import Depends, Header, Request
 
 from ..config import get_settings
 from ..domain.models import Campaign
+from ..domain.snapshots import CheckpointPolicy, checkpoint_reason, policy_for
 from ..errors import UnauthenticatedError
+from ..ingest.contracts import get_contract
 from ..services import (
     AnalysisService,
     ArbitrationService,
@@ -30,6 +32,7 @@ from ..services import (
     ServiceContext,
     ZoneService,
 )
+from ..services.snapshot_service import SnapshotService
 
 log = logging.getLogger(__name__)
 
@@ -207,3 +210,64 @@ def report_service(ctx: Ctx) -> ReportService:
 
 def scan_job_service(ctx: Ctx) -> ScanJobService:
     return ScanJobService(ctx)
+
+
+def snapshot_service(ctx: Ctx) -> SnapshotService:
+    return SnapshotService(ctx)
+
+
+# --------------------------------------------------------------------------- #
+# Points de restauration
+# --------------------------------------------------------------------------- #
+
+#: Les méthodes HTTP qui écrivent.
+_WRITES = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+def checkpoint_before_write(request: Request, actor: CurrentUser) -> None:
+    """Prendre un point de restauration avant toute écriture sur une campagne.
+
+    Branché sur **chaque** routeur, et non appelé depuis chaque service : un
+    appel par cas d'usage est exactement ce qu'on oublie d'ajouter au suivant,
+    et le geste qu'on ne peut pas défaire est toujours celui-là. Ici, une route
+    d'écriture nouvelle est couverte le jour où elle est écrite — comme une
+    étape, par défaut, tant que personne ne l'a classée autrement.
+
+    Ce que la route vaut — étape, retouche, rien — se lit dans
+    :func:`inventory.domain.snapshots.policy_for`, par son nom.
+
+    Jamais bloquant : :meth:`SnapshotService.checkpoint` ne lève pas, et une
+    campagne introuvable est laissée à la route, qui la refusera proprement.
+
+    Le contexte — donc l'accès à la base — n'est construit **que** pour une
+    écriture sur une campagne. Dépendre de lui dans la signature l'aurait fait
+    naître à chaque requête, lecture comprise : une route qui ne touche pas la
+    base se serait mise à en exiger une.
+    """
+    if request.method not in _WRITES:
+        return
+    campaign_id = request.path_params.get("campaign_id")
+    if not campaign_id:
+        return
+    route = request.scope.get("route")
+    name = getattr(route, "name", "") or ""
+    policy = policy_for(name)
+    if policy is CheckpointPolicy.NONE:
+        return
+    try:
+        ctx = get_context(request, actor)
+        campaign = ctx.campaigns.get(campaign_id)
+    except Exception:
+        return
+    target = request.path_params.get("target")
+    detail = ""
+    if target:
+        try:
+            detail = get_contract(target).title
+        except Exception:
+            detail = str(target)
+    SnapshotService(ctx).checkpoint(
+        campaign,
+        reason=checkpoint_reason(getattr(route, "summary", "") or name, detail),
+        policy=policy,
+    )

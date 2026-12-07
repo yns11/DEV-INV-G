@@ -47,6 +47,7 @@ from .product import ProductRepository
 from .referential import ReferentialRepository
 from .scan_job import ScanJobRepository
 from .sheet import SheetRepository
+from .snapshot import SnapshotRepository
 from .stock_flow import StockFlowRepository
 
 __all__ = [
@@ -61,6 +62,7 @@ __all__ = [
     "PortfolioRepository",
     "ProductRepository",
     "SheetRepository",
+    "SnapshotRepository",
     "ConsolidationRepository",
     "EvidenceBlobRepository",
     "AdjustmentRepository",

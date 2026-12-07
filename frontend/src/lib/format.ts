@@ -247,6 +247,7 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   UPDATE: 'Modification',
   DELETE: 'Suppression',
   STATUS_CHANGE: 'Changement de statut',
+  RESTORE: 'Retour en arrière',
   IMPORT: 'Import',
   EXPORT: 'Export',
   FREEZE: 'Gel',

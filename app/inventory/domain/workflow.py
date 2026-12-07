@@ -212,7 +212,8 @@ class Editable:
 #:
 #: PREPARATION  thresholds + referentials + printable sheets are being built,
 #:              and the advance counts happen — days before the count itself.
-#: COUNTING     referentials are frozen, *except* that new GENERIQUE sheets may
+#: COUNTING     thresholds are frozen; articles and nomenclatures stay
+#:              correctable (see the matrix); new GENERIQUE sheets may
 #:              still be created (explicit requirement); the book stock is
 #:              loaded then frozen; journals and sheets are the live objects.
 #: ANALYSIS     everything from the counting phase is frozen; adjustments and
@@ -253,8 +254,23 @@ _EDITABILITY: dict[CampaignStatus, Editable] = {
         managers=True,
         location_scope=True,
         thresholds=False,
-        items=False,
-        boms=False,
+        # Les articles et les nomenclatures restent **corrigeables** pendant le
+        # comptage. Ils gelaient à l'entrée, avec les seuils, et la règle était
+        # bonne pour les seuils — qui décident de ce qui sera signalé — et
+        # fausse ici : c'est en comptant qu'on découvre l'article qui manque au
+        # référentiel et l'assemblage sans nomenclature. Gelés, il ne restait
+        # qu'à écarter la quantité du journal ou à la reclasser, c'est-à-dire à
+        # contourner l'erreur au lieu de la corriger.
+        #
+        # Ce que cela coûte est assumé : un prix ou une nomenclature corrigé en
+        # cours de comptage déplace les écarts déjà affichés. C'est le but — un
+        # écart calculé sur un référentiel faux n'était pas à protéger — et
+        # chaque chargement laisse un point de restauration derrière lui.
+        #
+        # Ils gèlent à l'entrée en analyse : à partir de là, les écarts sont ce
+        # qu'on explique, et ils ne doivent plus bouger sous les causes.
+        items=True,
+        boms=True,
         locations=True,
         book_stock=True,
         zones=True,

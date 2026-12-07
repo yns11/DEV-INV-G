@@ -7,6 +7,12 @@ son écran. Ce qui existe, et qui suffit dans presque tous les cas, c'est le
 **fichier d'origine** : chaque chargement de fichier est archivé tel qu'il a été
 reçu. Le rejouer remet les quantités qu'il portait, puisque l'import remplace.
 
+Depuis, l'application sait aussi revenir à l'**état entier** d'une campagne
+— voir :mod:`inventory.services.snapshot_service`. Les deux se complètent : un
+point de restauration défait tout ce qui a suivi, collages et saisies compris ;
+le rejeu, lui, recharge **un** fichier sans toucher au reste, et marche encore
+quand le point a été chassé par les suivants.
+
 Ce module ne fait donc rien de neuf. Il retire seulement l'étape manuelle —
 retrouver le lot, télécharger la pièce, revenir à l'écran d'import, la
 reprendre — qui séparait l'exploitant d'un retour en arrière que l'application

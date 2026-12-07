@@ -355,6 +355,78 @@ class CountingService:
             )
         return touched
 
+    # ------------------------------------------------------------ suppression
+
+    def delete_journals(
+        self, campaign: Campaign, journal_ids: Sequence[str]
+    ) -> dict[str, int]:
+        """Supprimer des journaux de comptage, avec leurs lignes.
+
+        Le geste qui manquait pour défaire un chargement : un journal arrivé
+        par erreur — mauvais fichier, mauvais emplacement, journal ERP importé
+        deux fois sous deux clés — restait dans la liste, comptait dans
+        l'avancement et dans les écarts, et la seule façon de s'en débarrasser
+        était de désactiver son emplacement, ce qui est une autre décision.
+
+        L'emplacement, lui, **reste dans le périmètre** : il se retrouve sans
+        journal, comme avant son premier comptage, et un nouvel import lui en
+        recrée un. Supprimer un journal dit « ce comptage n'a pas eu lieu », pas
+        « cet emplacement n'est pas à compter ».
+
+        Un journal **scellé** se refuse : il porte la référence d'un comptage
+        avancé, et le desceller est un geste à part, qui demande son motif.
+        """
+        ctx = self.ctx
+        ctx.guard(campaign, "count_journals")
+        wanted = list(dict.fromkeys(journal_ids))
+        if not wanted:
+            return {"deleted": 0, "linesRemoved": 0}
+
+        by_id = {j.id: j for j in ctx.journals.list(campaign.id)}
+        unknown = [jid for jid in wanted if jid not in by_id]
+        if unknown:
+            raise NotFoundError(
+                "Journal(aux) introuvable(s) dans cette campagne.",
+                journalIds=unknown,
+            )
+        sealed = [str(by_id[jid].key) for jid in wanted if by_id[jid].is_sealed]
+        if sealed:
+            raise ConflictError(
+                f"{len(sealed)} journal(aux) scellé(s) ne peuvent pas être "
+                "supprimés : ils portent la référence d'un comptage avancé. "
+                "Descellez-les d'abord depuis les comptages avancés.",
+                locations=sealed,
+            )
+
+        lines_by_journal = ctx.journals.lines_by_journal(campaign.id)
+        removed = [
+            {
+                "location": str(by_id[jid].key),
+                "status": str(by_id[jid].status),
+                "lines": len(lines_by_journal.get(jid, ())),
+            }
+            for jid in wanted
+        ]
+        lines = sum(entry["lines"] for entry in removed)
+        with ctx.db.transaction() as conn:
+            deleted = ctx.journals.delete_journals(campaign.id, wanted, conn=conn)
+            ctx.record(
+                campaign_id=campaign.id,
+                action=AuditAction.DELETE,
+                entity_type="count_journal",
+                summary=(
+                    f"{deleted} journal(aux) de comptage supprimé(s), "
+                    f"{lines} ligne(s) comptée(s) avec."
+                ),
+                # Ce qui est parti, nommé : c'est le seul endroit où l'on pourra
+                # encore lire quel emplacement, à quel statut, et combien de
+                # lignes.
+                before={"journals": removed},
+                conn=conn,
+            )
+        ctx.forget_progress(campaign.id)
+        return {"deleted": deleted, "linesRemoved": lines}
+
     # ------------------------------------------------------------- locations
 
     def set_location_status(

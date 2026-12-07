@@ -354,6 +354,8 @@ class AuditAction(StrEnum):
     CONSOLIDATE = "CONSOLIDATE"
     ARBITRATE = "ARBITRATE"
     LOGIN = "LOGIN"
+    #: Retour de la campagne à un point de restauration.
+    RESTORE = "RESTORE"
 
 
 # --------------------------------------------------------------------------- #

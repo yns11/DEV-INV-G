@@ -97,6 +97,12 @@ export interface Access {
 export type Overview = Schemas['OverviewResponse']
 
 /**
+ * Un point de restauration : l'état complet de la campagne, pris **avant**
+ * l'étape que `reason` nomme. Y revenir remet la campagne exactement là.
+ */
+export type Snapshot = Schemas['SnapshotResponse']
+
+/**
  * Whether the referential can be read straight from the ERP.
  *
  * `available` is false when no SQL warehouse is attached; the screen then says

@@ -25,13 +25,14 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Annotated, Any
 
-from fastapi import FastAPI, Query, Request, Response
+from fastapi import Depends, FastAPI, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 
 from ..config import get_settings
 from ..errors import InventoryError
 from ..metrics import REGISTRY
+from .deps import checkpoint_before_write
 from .responses import (
     EvidenceProbeResponse,
     HealthResponse,
@@ -49,6 +50,7 @@ from .routers import (
     generic,
     managers,
     reports,
+    snapshots,
     stock_flow,
 )
 
@@ -574,9 +576,14 @@ def create_app() -> FastAPI:
         evidence.router,
         assistant.router,
         stock_flow.router,
+        snapshots.router,
     )
+    # Chaque routeur passe par la prise d'un point de restauration : une route
+    # d'écriture nouvelle est couverte sans que personne ait à y penser.
     for router in api_routers:
-        app.include_router(router, prefix="/api")
+        app.include_router(
+            router, prefix="/api", dependencies=[Depends(checkpoint_before_write)]
+        )
 
     # ---- SPA ---------------------------------------------------------------
     _mount_spa(app)

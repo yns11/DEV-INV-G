@@ -212,6 +212,12 @@ lakebase_branch:   production
 lakebase_database: databricks-postgres
 ```
 
+> **Le défaut du dépôt n'est plus `production`.** Depuis le 7 décembre 2026,
+> `databricks.yml` désigne `br-raspy-base-d3wx0hor`, la branche créée par une
+> restauration à un instant passé (§ 9.2). `production` existe toujours et porte
+> l'état qu'on a quitté. Un fichier `variable-overrides.json` local l'emporte
+> sur ce défaut : s'il fixe `lakebase_branch`, il doit porter la même valeur.
+
 Le nom PostgreSQL de la base (`databricks_postgres`) n'a pas à être déclaré :
 la plateforme l'injecte dans le conteneur sous `PGDATABASE`, avec `PGHOST`,
 `PGUSER`, `PGPORT`, `PGSSLMODE` et `PGAPPNAME`.
@@ -383,7 +389,7 @@ cat > .databricks/bundle/prod/variable-overrides.json <<'JSON'
   "warehouse_id":      "4b9b953939869799",
   "llm_endpoint":      "databricks-claude-opus-4-8",
   "lakebase_project":  "inventaire",
-  "lakebase_branch":   "production",
+  "lakebase_branch":   "br-raspy-base-d3wx0hor",
   "lakebase_database": "databricks-postgres",
   "uc_catalog":        "emotors_data_champions"
 }
@@ -411,7 +417,7 @@ databricks bundle validate -t prod --profile PROD \
 > `$WAREHOUSE_ID` non défini transmet une valeur vide : le `validate` reste vert
 > — une valeur *a* été assignée — et l'échec ne survient qu'au `deploy`, côté
 > API (`Invalid SQL warehouse resource sql-warehouse: ID  is invalid`). Même
-> piège sur `lakebase_branch`, où le vide écrase le défaut `production`.
+> piège sur `lakebase_branch`, où le vide écrase le défaut du dépôt.
 > Vérifiez d'abord vos variables (`echo $WAREHOUSE_ID`, ou `echo $env:...` si
 > elles viennent de l'environnement Windows), ou passez par le fichier
 > d'override — la valeur y est écrite en clair, donc visible.
@@ -1255,7 +1261,8 @@ ment.
 5. **GENERIQUE → Créer une zone** pour chaque aire physique, puis saisir la
    liste d'articles pré-imprimée de chaque zone.
 6. **Imprimer toutes les feuilles n°1** la veille de l'inventaire.
-7. Passer en **Comptage** — les référentiels sont alors gelés.
+7. Passer en **Comptage** — les seuils sont alors gelés ; articles et
+   nomenclatures restent corrigeables jusqu'à l'entrée en analyse.
 
 Le détail fonctionnel est dans [`04-guide-utilisateur.md`](04-guide-utilisateur.md).
 
@@ -1600,8 +1607,23 @@ for code in $(databricks api post /api/2.0/sql/statements --profile PROD --json 
 done
 ```
 
-Lakebase gère par ailleurs ses propres sauvegardes ponctuelles (*point-in-time
-restore*) ; consultez la console Lakebase pour la fenêtre de rétention.
+### 9.2 Revenir à un état passé de la base
+
+Lakebase garde l'historique de la base pendant la **fenêtre de restauration**
+du projet — 7 jours par défaut, réglable de 2 à 30 (*Settings → History
+window*). Dans cette fenêtre, *Backup & Restore → Restore from history* crée
+une **nouvelle branche** telle que la base était à l'instant choisi ; la branche
+d'origine n'est pas touchée.
+
+La restauration porte sur **toute la base**, donc sur toutes les campagnes.
+Pour que l'application lise la branche restaurée, son identifiant (le champ
+*UID*, de la forme `br-…`) doit devenir la valeur de `lakebase_branch`, puis
+l'application être redéployée. Vérifiez qu'aucune expiration n'est posée sur
+cette branche.
+
+Pour revenir en arrière **sur une seule campagne**, sans toucher aux autres ni
+à la base, l'application tient ses propres points de restauration — voir le
+guide utilisateur, « Revenir en arrière ».
 
 ---
 

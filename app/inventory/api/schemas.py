@@ -320,6 +320,18 @@ class JournalStatusRequest(ApiModel):
     status: JournalStatus
 
 
+class SnapshotCreateRequest(ApiModel):
+    """Le libellé d'un point de restauration posé à la main."""
+
+    label: str = Field(default="", max_length=200)
+
+
+class JournalDeleteRequest(ApiModel):
+    """Les journaux de comptage à supprimer, avec leurs lignes."""
+
+    journal_ids: list[str] = Field(min_length=1, alias="journalIds")
+
+
 class JournalScopeRequest(ApiModel):
     """Les emplacements qu'un journal ERP couvre réellement.
 

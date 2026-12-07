@@ -25,6 +25,7 @@ from .repositories import (
     ReferentialRepository,
     ScanJobRepository,
     SheetRepository,
+    SnapshotRepository,
     StockFlowRepository,
     new_id,
 )
@@ -52,5 +53,6 @@ __all__ = [
     "BackflushRepository",
     "ReferentialRepository",
     "SheetRepository",
+    "SnapshotRepository",
     "StockFlowRepository",
 ]

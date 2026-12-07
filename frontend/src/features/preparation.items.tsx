@@ -185,7 +185,7 @@ export function ItemsTab({
         contract={contract}
         target="items"
         disabled={!overview.permissions.items}
-        disabledReason="Le référentiel articles est gelé depuis le passage en phase de comptage."
+        disabledReason="Le référentiel articles est gelé depuis le passage en phase d’analyse."
         onImported={() => void queryClient.invalidateQueries({ queryKey: ['items'] })}
       />
 

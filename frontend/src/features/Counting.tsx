@@ -34,6 +34,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDelete,
   EmptyState,
   Icons,
   Modal,
@@ -113,6 +114,8 @@ function JournalsTab({
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [openJournal, setOpenJournal] = useState<Journal | null>(null)
   const [statusFilter, setStatusFilter] = useState<JournalStatus | 'ALL'>('ALL')
+  // Supprimer emporte les lignes comptées : le geste se confirme.
+  const [deleting, setDeleting] = useState(false)
 
   const [focus] = useFocusMode()
   const query = useQuery({
@@ -138,6 +141,20 @@ function JournalsTab({
       )
     },
     onError: (error) => showError(error, 'Changement de statut impossible'),
+  })
+
+  const removeJournals = useMutation({
+    mutationFn: (ids: string[]) => api.deleteJournals(campaignId, ids),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries()
+      setSelected(new Set())
+      setDeleting(false)
+      toast.success(
+        `${result.deleted} journal(aux) supprimé(s)`,
+        `${result.linesRemoved} ligne(s) comptée(s) supprimée(s). Les emplacements restent dans le périmètre.`,
+      )
+    },
+    onError: (error) => showError(error, 'Suppression impossible'),
   })
 
   const rows = useMemo(() => {
@@ -324,11 +341,34 @@ function JournalsTab({
             >
               Forcer au stock ERP
             </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={removeJournals.isPending}
+              onClick={() => setDeleting(true)}
+              title="Supprime les journaux sélectionnés et leurs lignes comptées"
+            >
+              Supprimer
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
               Désélectionner
             </Button>
           </div>
         </Alert>
+      )}
+
+      {deleting && (
+        <ConfirmDelete
+          what={`${selected.size} journal(aux) de comptage`}
+          consequences={[
+            'Leurs lignes comptées, importées comme saisies à la main.',
+            'Leur part dans l’avancement et dans les écarts : ces emplacements redeviennent « non comptés ».',
+            'Les emplacements restent dans le périmètre : un nouvel import leur recrée un journal.',
+          ]}
+          pending={removeJournals.isPending}
+          onConfirm={() => removeJournals.mutate([...selected])}
+          onClose={() => setDeleting(false)}
+        />
       )}
 
       <Card

@@ -138,10 +138,10 @@ export function ConsolidationTab({
         >
           Ces assemblages sont comptés en WIP mais n’ont aucune nomenclature : ils ne
           peuvent pas être éclatés, et leur quantité reste <strong>hors du journal
-          consolidé</strong>. La consolidation n’est pas bloquée. Comme les
-          nomenclatures sont gelées pendant le comptage, le moyen de faire entrer ces
-          quantités au journal est de reclasser les lignes en{' '}
-          <strong>WIP assemblé</strong>.
+          consolidé</strong>. La consolidation n’est pas bloquée. Deux moyens de faire
+          entrer ces quantités au journal : charger la nomenclature qui manque —
+          les nomenclatures restent modifiables pendant le comptage — ou reclasser
+          les lignes en <strong>WIP assemblé</strong>, pour les compter telles quelles.
           <div className="table-wrap" style={{ maxHeight: 180, marginTop: 'var(--space-2)' }}>
             <table className="data">
               <thead>

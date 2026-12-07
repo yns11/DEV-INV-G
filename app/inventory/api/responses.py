@@ -49,6 +49,9 @@ from ..domain.models import Campaign
 from ..ingest.contracts import FieldType
 
 __all__ = [
+    "JournalsDeletedResponse",
+    "SnapshotResponse",
+    "SnapshotRestoredResponse",
     "ScopeLocation",
     "CampaignSourceResponse",
     "ErpJournalLineResponse",
@@ -234,6 +237,39 @@ class CampaignPage(Payload):
 
 class DeletedResponse(Payload):
     deleted: bool
+
+
+class JournalsDeletedResponse(Payload):
+    """Ce qu'une suppression de journaux de comptage a emporté."""
+
+    deleted: int
+    lines_removed: int = Field(alias="linesRemoved")
+
+
+class SnapshotResponse(Payload):
+    """Un point de restauration : l'état de la campagne avant une étape."""
+
+    id: str
+    created_at: str = Field(alias="createdAt")
+    created_by: str = Field(alias="createdBy")
+    #: ``AUTO`` avant une étape, ``MANUAL`` posé depuis l'écran,
+    #: ``BEFORE_RESTORE`` pris juste avant une restauration.
+    kind: str
+    #: Ce qu'on s'apprêtait à faire quand le point a été pris.
+    reason: str
+    #: La phase de la campagne à cet instant.
+    campaign_status: str = Field(alias="campaignStatus")
+    row_count: int = Field(alias="rowCount")
+
+
+class SnapshotRestoredResponse(Payload):
+    """Ce qu'une restauration a remis, et le point qui la défait."""
+
+    snapshot_id: str = Field(alias="snapshotId")
+    #: Le point pris juste avant : y revenir annule la restauration.
+    undo_snapshot_id: str | None = Field(default=None, alias="undoSnapshotId")
+    status: str
+    rows: int
 
 
 class BulkDeletedResponse(Payload):

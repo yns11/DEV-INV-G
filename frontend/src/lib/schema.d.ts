@@ -852,6 +852,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/campaigns/{campaign_id}/counting/journals/delete": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Supprimer des journaux de comptage
+         * @description Supprime les journaux sélectionnés et leurs lignes comptées.
+         *
+         *     L'emplacement reste dans le périmètre, sans journal : un nouvel import lui
+         *     en recrée un. Un journal scellé est refusé.
+         */
+        post: operations["delete_journals_api_campaigns__campaign_id__counting_journals_delete_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/campaigns/{campaign_id}/counting/journals/status": {
         parameters: {
             query?: never;
@@ -2576,6 +2599,73 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/campaigns/{campaign_id}/snapshots": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Points de restauration de la campagne
+         * @description Du plus récent au plus ancien.
+         *
+         *     Un point est l'état complet de la campagne, pris **avant** l'étape que son
+         *     libellé nomme. Y revenir remet la campagne exactement là — phase comprise.
+         */
+        get: operations["list_snapshots_api_campaigns__campaign_id__snapshots_get"];
+        put?: never;
+        /**
+         * Poser un point de restauration
+         * @description Un repère posé à la main, avant un geste dont on n'est pas sûr.
+         */
+        post: operations["create_snapshot_api_campaigns__campaign_id__snapshots_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/campaigns/{campaign_id}/snapshots/{snapshot_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** Supprimer un point de restauration */
+        delete: operations["delete_snapshot_api_campaigns__campaign_id__snapshots__snapshot_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/campaigns/{campaign_id}/snapshots/{snapshot_id}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Revenir à un point de restauration
+         * @description Ramène la campagne à l'état du point — phase, référentiels, comptages.
+         *
+         *     Réservé au propriétaire. Un point est pris juste avant, de sorte que la
+         *     restauration elle-même se défait.
+         */
+        post: operations["restore_snapshot_api_campaigns__campaign_id__snapshots__snapshot_id__restore_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/campaigns/{campaign_id}/stock-flow": {
         parameters: {
             query?: never;
@@ -4173,6 +4263,14 @@ export interface components {
          * @enum {string}
          */
         ItemType: "COMPONENT" | "SEMI_FINISHED" | "FINISHED" | "PACKAGING" | "UNKNOWN";
+        /**
+         * JournalDeleteRequest
+         * @description Les journaux de comptage à supprimer, avec leurs lignes.
+         */
+        JournalDeleteRequest: {
+            /** Journalids */
+            journalIds: string[];
+        };
         /** JournalLineRequest */
         JournalLineRequest: {
             /**
@@ -4236,6 +4334,18 @@ export interface components {
             /** Journalids */
             journalIds: string[];
             status: components["schemas"]["JournalStatus"];
+        };
+        /**
+         * JournalsDeletedResponse
+         * @description Ce qu'une suppression de journaux de comptage a emporté.
+         */
+        JournalsDeletedResponse: {
+            /** Deleted */
+            deleted: number;
+            /** Linesremoved */
+            linesRemoved: number;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * LabelAlert
@@ -4729,6 +4839,55 @@ export interface components {
              * @default false
              */
             replace: boolean;
+        };
+        /**
+         * SnapshotCreateRequest
+         * @description Le libellé d'un point de restauration posé à la main.
+         */
+        SnapshotCreateRequest: {
+            /**
+             * Label
+             * @default
+             */
+            label: string;
+        };
+        /**
+         * SnapshotResponse
+         * @description Un point de restauration : l'état de la campagne avant une étape.
+         */
+        SnapshotResponse: {
+            /** Campaignstatus */
+            campaignStatus: string;
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Id */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Reason */
+            reason: string;
+            /** Rowcount */
+            rowCount: number;
+        } & {
+            [key: string]: unknown;
+        };
+        /**
+         * SnapshotRestoredResponse
+         * @description Ce qu'une restauration a remis, et le point qui la défait.
+         */
+        SnapshotRestoredResponse: {
+            /** Rows */
+            rows: number;
+            /** Snapshotid */
+            snapshotId: string;
+            /** Status */
+            status: string;
+            /** Undosnapshotid */
+            undoSnapshotId: string | null;
+        } & {
+            [key: string]: unknown;
         };
         /**
          * StockBasis
@@ -6188,7 +6347,11 @@ export interface operations {
     profiles_api_campaigns__campaign_id__assistant_profiles_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -6201,6 +6364,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
@@ -6610,6 +6782,45 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_journals_api_campaigns__campaign_id__counting_journals_delete_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["JournalDeleteRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JournalsDeletedResponse"];
                 };
             };
             /** @description Validation Error */
@@ -9644,6 +9855,152 @@ export interface operations {
             };
         };
     };
+    list_snapshots_api_campaigns__campaign_id__snapshots_get: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotResponse"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_snapshot_api_campaigns__campaign_id__snapshots_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SnapshotCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    delete_snapshot_api_campaigns__campaign_id__snapshots__snapshot_id__delete: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                snapshot_id: string;
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeletedResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    restore_snapshot_api_campaigns__campaign_id__snapshots__snapshot_id__restore_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                snapshot_id: string;
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SnapshotRestoredResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     list_runs_api_campaigns__campaign_id__stock_flow_get: {
         parameters: {
             query?: never;
@@ -10409,7 +10766,11 @@ export interface operations {
     contracts_api_contracts_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10424,12 +10785,25 @@ export interface operations {
                     "application/json": components["schemas"]["GridContractResponse"][];
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     contract_api_contracts__contract_key__get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
             path: {
                 contract_key: string;
             };
@@ -10460,7 +10834,11 @@ export interface operations {
     erp_source_api_erp_source_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10475,12 +10853,25 @@ export interface operations {
                     "application/json": Record<string, never>;
                 };
             };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
         };
     };
     erp_stock_dates_api_erp_stock_dates_get: {
         parameters: {
             query?: never;
-            header?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
             path?: never;
             cookie?: never;
         };
@@ -10493,6 +10884,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>;
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

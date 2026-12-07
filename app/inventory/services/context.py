@@ -36,6 +36,7 @@ from ..db import (
     ReferentialRepository,
     ScanJobRepository,
     SheetRepository,
+    SnapshotRepository,
     StockFlowRepository,
     get_database,
 )
@@ -146,6 +147,10 @@ class ServiceContext:
     @functools.cached_property
     def scan_jobs(self) -> ScanJobRepository:
         return ScanJobRepository(self.db)
+
+    @functools.cached_property
+    def snapshots(self) -> SnapshotRepository:
+        return SnapshotRepository(self.db)
 
     @functools.cached_property
     def evidence_blobs(self) -> EvidenceBlobRepository:

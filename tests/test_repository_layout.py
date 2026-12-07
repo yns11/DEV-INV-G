@@ -64,6 +64,7 @@ PUBLIC = (
     "ReferentialRepository",
     "ScanJobRepository",
     "SheetRepository",
+    "SnapshotRepository",
     "StockFlowRepository",
 )
 

@@ -215,6 +215,26 @@ class JournalRepository(_Base):
             conn=conn,
         )
 
+    def delete_journals(
+        self, campaign_id: str, journal_ids: Sequence[str],
+        *, conn: psycopg.Connection | None = None,
+    ) -> int:
+        """Supprimer des journaux de comptage — **de cette campagne**.
+
+        Leurs lignes partent avec eux, par la contrainte. Le filtre sur la
+        campagne est le même que pour :meth:`set_status`, et pour la même
+        raison : les identifiants viennent du corps de la requête, la permission
+        est vérifiée sur la campagne de l'URL.
+        """
+        if not journal_ids:
+            return 0
+        return self._execute(
+            "DELETE FROM count_journal "
+            "WHERE campaign_id = %s AND id = ANY(%s::uuid[])",
+            (campaign_id, list(journal_ids)),
+            conn=conn,
+        )
+
     def delete_pass_through_journals(
         self,
         campaign_id: str,

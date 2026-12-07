@@ -464,7 +464,12 @@ def consolidate_generic(payload: ConsolidationInput) -> ConsolidationResult:
     wip_exploded: dict[str, Decimal] = defaultdict(Decimal)
     contributors: dict[str, set[str]] = defaultdict(set)
 
-    unknown_parents: set[str] = set()
+    # Ce que l'éclatement n'a pas su éclater, **avec sa quantité et ses zones** :
+    # le constat ne bloque plus la consolidation, il doit donc dire à lui seul
+    # ce qui reste hors du journal — un nom d'article sans chiffre renverrait
+    # chercher la feuille pour savoir de combien on parle.
+    unknown_parents: dict[str, Decimal] = defaultdict(Decimal)
+    unknown_zones: dict[str, set[str]] = defaultdict(set)
     truncated_parents: set[str] = set()
 
     for zone_counts in payload.zones:
@@ -527,10 +532,14 @@ def consolidate_generic(payload: ConsolidationInput) -> ConsolidationResult:
             _merge_explosion(
                 explosion, wip_exploded, contributors, zone.code, result.breakdown
             )
-            unknown_parents |= explosion.unknown_parents
+            for parent in explosion.unknown_parents:
+                unknown_parents[parent] += assemblies[parent]
+                unknown_zones[parent].add(zone.code)
             truncated_parents |= explosion.truncated_parents
 
-    _report_explosion_gaps(unknown_parents, truncated_parents, result.findings)
+    _report_explosion_gaps(
+        unknown_parents, unknown_zones, truncated_parents, result.findings
+    )
 
     # ---- assemble the journal ------------------------------------------------
     all_items = set(line_side) | set(wip_ok) | set(wip_exploded)
@@ -817,24 +826,48 @@ def _warn_if_not_assembly(
 
 
 def _report_explosion_gaps(
-    unknown_parents: set[str],
+    unknown_parents: Mapping[str, Decimal],
+    unknown_zones: Mapping[str, set[str]],
     truncated_parents: set[str],
     findings: list[ControlFinding],
 ) -> None:
+    """Ce que l'éclatement a laissé de côté, et pourquoi.
+
+    **Un assemblage sans nomenclature ne bloque plus la consolidation.** Il la
+    bloquait, pour ne pas reproduire la jointure interne du classeur, qui
+    faisait disparaître la quantité sans un mot. Mais les nomenclatures sont
+    gelées pendant le comptage : le jour J, quatre assemblages sans structure
+    arrêtaient le journal de tout un emplacement, et la seule issue était de
+    reclasser des lignes dont on n'avait pas décidé qu'elles devaient l'être.
+
+    Ce qui était à éviter n'était pas l'absence de la quantité, c'était son
+    **silence**. Le constat reste donc, en avertissement, et il porte tout ce
+    qu'il faut pour en décider après coup : l'article, la quantité, les zones.
+    La quantité n'entre pas dans le journal — elle n'a pas de composants à
+    créditer, et la créditer à l'assemblage lui-même est une décision
+    (« WIP assemblé ») que personne n'a prise.
+    """
     for parent in sorted(unknown_parents):
+        qty = quantize_qty(unknown_parents[parent])
+        zones = ", ".join(sorted(unknown_zones.get(parent, ())))
         findings.append(
             ControlFinding(
                 code="WIP_WITHOUT_BOM",
-                severity=ControlSeverity.BLOCKER,
+                severity=ControlSeverity.WARNING,
                 message=(
-                    f"{parent} est compté en WIP mais n'a aucune nomenclature : "
-                    "sa quantité serait perdue à l'éclatement. Reclassez la ligne "
-                    "en « WIP assemblé » pour la compter telle quelle, ou "
+                    f"{parent} est compté en WIP — quantité {qty}, {zones} — mais "
+                    "n'a aucune nomenclature : il ne peut pas être éclaté et sa "
+                    "quantité est écartée du journal consolidé. Reclassez la "
+                    "ligne en « WIP assemblé » pour la compter telle quelle, ou "
                     "corrigez la nomenclature."
                 ),
                 entity_type="bom",
                 item_number=parent,
-                context={"remedy": "reclassify_wip_ok"},
+                context={
+                    "remedy": "reclassify_wip_ok",
+                    "qty": str(qty),
+                    "zone": zones,
+                },
             )
         )
     for parent in sorted(truncated_parents):

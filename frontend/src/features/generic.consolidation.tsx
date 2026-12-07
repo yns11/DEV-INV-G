@@ -13,9 +13,11 @@ import { Alert, AsyncBoundary, Button, Card, EmptyState, Icons, Modal, Skeleton,
 /**
  * Ce que la consolidation a écarté, ou ajouté de sa propre initiative.
  *
- * Trois listes que le journal seul ne montre pas, et qui sont précisément
+ * Des listes que le journal seul ne montre pas, et qui sont précisément
  * celles qu'on doit pouvoir relire :
  *
+ *  - un assemblage compté en WIP sans nomenclature ne peut pas être éclaté :
+ *    sa quantité est écartée du journal, et ne bloque plus la consolidation ;
  *  - un produit fini compté en bord de ligne est une erreur de section, et sa
  *    quantité n'entre pas dans le stock — il faut aller chercher la feuille ;
  *  - compté en WIP assemblé il est noté à titre indicatif, ses composants étant
@@ -27,6 +29,15 @@ import { Alert, AsyncBoundary, Button, Card, EmptyState, Icons, Modal, Skeleton,
  * partagent les mêmes colonnes et qu'empilées elles se noieraient.
  */
 const EXCEPTION_PILLS: Array<{ code: string; label: string; hint: string }> = [
+  // En tête, parce que c'est la seule de ces catégories où une quantité
+  // **comptée** reste hors du journal sans que la feuille soit fautive. Elle
+  // bloquait la consolidation ; elle ne la bloque plus, et doit donc se voir
+  // avant de consolider plutôt qu'après.
+  {
+    code: 'WIP_WITHOUT_BOM',
+    label: 'WIP sans nomenclature',
+    hint: 'Comptés en WIP mais impossibles à éclater : leur quantité est écartée du journal. Pour l’y faire entrer, reclassez la ligne en « WIP assemblé » — elle sera comptée telle quelle — ou corrigez la nomenclature.',
+  },
   {
     code: 'FINISHED_ON_LINE_SIDE',
     label: 'Produits finis en bord de ligne',
@@ -110,7 +121,7 @@ export function ConsolidationTab({
     <div className="stack">
       {orphanRows.length > 0 && (
         <Alert
-          tone="danger"
+          tone="warning"
           title={`${orphanRows.length} ligne(s) WIP sans nomenclature`}
           actions={
             overview.permissions.countSheets && (
@@ -125,9 +136,11 @@ export function ConsolidationTab({
             )
           }
         >
-          Ces assemblages sont comptés en WIP mais n’ont aucune nomenclature : les
-          éclater ferait disparaître la quantité comptée. Comme les nomenclatures sont
-          gelées pendant le comptage, la résolution est de les reclasser en{' '}
+          Ces assemblages sont comptés en WIP mais n’ont aucune nomenclature : ils ne
+          peuvent pas être éclatés, et leur quantité reste <strong>hors du journal
+          consolidé</strong>. La consolidation n’est pas bloquée. Comme les
+          nomenclatures sont gelées pendant le comptage, le moyen de faire entrer ces
+          quantités au journal est de reclasser les lignes en{' '}
           <strong>WIP assemblé</strong>.
           <div className="table-wrap" style={{ maxHeight: 180, marginTop: 'var(--space-2)' }}>
             <table className="data">

@@ -712,9 +712,11 @@ posée explicitement et à trois reprises (`guide §1.6`, `§2.1`, `§2.9`).
 - **Le journal est exportable au format d'import ERP** : il s'importe au lieu d'être recopié à la main.
 - **Statut** : **[CO]** — `domain/consolidation.py`, `test_domain_consolidation.py`.
 
-### EX-CONS-2 — Débloquer un WIP sans nomenclature
-- **Cas le plus fréquent** : un assemblage compté en WIP n'a aucune structure, donc l'éclater ferait disparaître la quantité comptée.
-- **Les nomenclatures étant gelées pendant le comptage**, la résolution proposée est de **compter ces assemblages tels quels** (reclassement), en un geste.
+### EX-CONS-2 — Signaler un WIP sans nomenclature, sans bloquer
+- **Cas le plus fréquent** : un assemblage compté en WIP n'a aucune structure, donc il ne peut pas être éclaté en composants.
+- **Il ne bloque plus la consolidation** (décision du 7 décembre 2026) : le jour J, quatre assemblages sans structure arrêtaient le journal de tout l'emplacement. Sa quantité est **écartée du journal** et **signalée** — article, zones, quantité — à l'écran, dans le calcul enregistré et dans la piste d'audit.
+- **Les nomenclatures étant gelées pendant le comptage**, le moyen de faire entrer la quantité au journal reste de **compter ces assemblages tels quels** (reclassement), en un geste.
+- **La liste des lignes concernées lit les nomenclatures comme l'éclatement** : un assemblage dont tous les composants sont « ignorés en nomenclature » y figure.
 - **Preuve du besoin** : en rejouant la campagne réelle de juin 2026, **4 assemblages comptés en WIP n'avaient aucune nomenclature**, pour 8 lignes de comptage. Sous Excel, ces quantités ont été perdues sans que personne ne le sache.
 - **Statut** : **[CO]**, appuyé sur une mesure.
 
@@ -885,7 +887,7 @@ entre la documentation et le code — voir annexe 4, CT-2. Cette contradiction d
 | **RG-CONS-1** | **La résolution d'une quantité de zone suit un ordre, la première règle qui s'applique gagne** : (1) une décision d'arbitrage explicite ; (2) les deux passages s'accordent → cette valeur ; (3) un seul passage existe → celui-là, **signalé seulement si deux étaient attendus** ; (4) sinon la zone n'est pas résolvable et c'est **bloquant** | Une zone à comptage unique n'est pas une zone incomplète | **[CO]** |
 | **RG-CONS-2** | **Seules les décisions effectivement prises comptent.** Une quantité préremplie en lot est une suggestion posée dans un champ ; la poster comme si quelqu'un l'avait choisie défait le but de la question | Explicite | **[CO]** |
 | **RG-CONS-3** | **Les exclusions de périmètre s'appliquent APRÈS l'éclatement**, pour ne pas perdre les composants d'un assemblage hors périmètre | Explicite | **[CO]** |
-| **RG-CONS-4** | **Un assemblage compté sans nomenclature bloque la consolidation** avec un message explicite et une résolution, **au lieu de disparaître** | Défaut mesuré de l'existant : 4 assemblages, 8 lignes, perdus en silence | **[CO]** |
+| **RG-CONS-4** | **Un assemblage compté sans nomenclature est signalé — article, zones, quantité — avec sa résolution, au lieu de disparaître.** Il ne bloque pas la consolidation : sa quantité est écartée du journal. Seuls un arbitrage en attente et une nomenclature qui boucle bloquent | Défaut mesuré de l'existant : 4 assemblages, 8 lignes, perdus en silence | **[CO]** |
 | **RG-CONS-5** | **L'éclatement traverse les niveaux et s'arrête au premier article porteur de stock** ; un cycle est détecté et refusé | Défaut mesuré : éclatement mono-niveau, structures fantômes, et un cycle ferait recalculer indéfiniment | **[CO]** |
 | **RG-CONS-6** | **Un produit fini compté en bord de ligne est écarté de la consolidation** : il n'entre que par la porte du WIP | *En bord de ligne il compterait une deuxième fois ce que ses composants comptent* | **[CO]** |
 | **RG-CONS-7** | **La sortie est déterministe** : mêmes entrées → journal identique | C'est ce qui rend une campagne reproductible des mois plus tard | **[CO]** |

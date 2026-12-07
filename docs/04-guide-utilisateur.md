@@ -1197,11 +1197,35 @@ lieu d'être recopié à la main.
 
 #### Si la consolidation est bloquée
 
-Le cas le plus fréquent est *« WIP sans nomenclature »* : un assemblage compté
-en WIP n'a aucune structure, donc l'éclater ferait disparaître la quantité
-comptée. Comme les nomenclatures sont gelées pendant le comptage, la résolution
-est proposée en un clic : **compter ces assemblages tels quels** (reclassement
-en *WIP assemblé*).
+Deux choses seulement la bloquent : un **écart entre les deux comptages** qui
+n'a pas été arbitré, et une **nomenclature qui boucle**. Dans les deux cas le
+journal ne saurait pas quelle quantité retenir.
+
+#### WIP sans nomenclature : signalé, plus bloquant
+
+Un assemblage compté en WIP qui n'a aucune structure ne peut pas être éclaté en
+composants. Il **ne bloque plus** la consolidation : le journal se construit
+avec tout le reste, et la quantité de l'assemblage est **écartée du journal**.
+
+Elle n'est pas perdue de vue pour autant :
+
+- un bandeau au-dessus de la consolidation liste les lignes concernées, zone
+  par zone ;
+- la pilule **WIP sans nomenclature** des *Signalements de la consolidation*
+  donne l'article, la zone et la quantité écartée ;
+- la piste d'audit de chaque consolidation garde la liste des assemblages
+  laissés hors du journal.
+
+Pour faire entrer ces quantités au journal, le bouton **Compter ces assemblages
+tels quels** les reclasse en *WIP assemblé* — les nomenclatures étant gelées
+pendant le comptage, c'est le seul geste possible ce jour-là. Tant qu'il n'est
+pas fait, rien n'est crédité au journal pour cet assemblage : ni lui-même, ni
+ses composants.
+
+Cette liste lit les nomenclatures **comme l'éclatement les lit**, articles
+« ignorés en nomenclature » écartés : un assemblage dont tous les composants
+sont ignorés y figure, alors qu'il en était absent — et le blocage n'avait
+alors aucune issue à l'écran.
 
 ### 2.12 Passer en analyse
 

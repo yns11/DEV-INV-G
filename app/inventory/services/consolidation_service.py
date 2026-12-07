@@ -94,13 +94,7 @@ class ConsolidationService:
         """
         ctx = self.ctx
         items = ctx.referentials.items_by_number(campaign.id)
-        bom_links = ctx.referentials.list_bom_links(campaign.id)
-        excluded = {i.item_number for i in items.values() if i.excluded_from_bom}
-        bom = BomIndex(
-            bom_links,
-            excluded_children=excluded,
-            max_depth=campaign.config.max_bom_depth,
-        )
+        bom = self._bom_index(campaign, items)
 
         zones = ctx.sheets.list_zones(campaign.id)
         sheets = ctx.sheets.list_sheets(campaign.id)
@@ -131,6 +125,24 @@ class ConsolidationService:
             arbitration_tolerance=campaign.config.arbitration_tolerance,
             require_done_zones=not preview,
             provisional=provisional,
+        )
+
+    def _bom_index(self, campaign: Campaign, items: dict[str, Any]) -> BomIndex:
+        """Les nomenclatures telles que **l'éclatement** les lit.
+
+        Un seul endroit, parce qu'il y en avait deux et qu'ils ne disaient pas
+        la même chose. Le calcul écarte les articles exclus des nomenclatures ;
+        la liste « WIP sans nomenclature » lisait les liens bruts. Un assemblage
+        dont tous les composants sont exclus était donc inéclatable pour l'un —
+        point bloquant — et parfaitement structuré pour l'autre — absent de la
+        liste, donc sans bouton pour le reclasser. Le blocage n'avait alors
+        aucune issue à l'écran.
+        """
+        excluded = {i.item_number for i in items.values() if i.excluded_from_bom}
+        return BomIndex(
+            self.ctx.referentials.list_bom_links(campaign.id),
+            excluded_children=excluded,
+            max_depth=campaign.config.max_bom_depth,
         )
 
     def _generic_book_stock(self, campaign: Campaign) -> dict[str, Decimal]:
@@ -244,6 +256,14 @@ class ConsolidationService:
                     "zonesIncluded": result.zones_included,
                     "zonesSkipped": result.zones_skipped,
                     "journalId": journal.id,
+                    # Ce que le journal ne contient pas, et que quelqu'un a
+                    # choisi de poster quand même : la trace ne doit pas
+                    # obliger à rouvrir le calcul pour le retrouver.
+                    "wipWithoutBom": {
+                        f.item_number: f.context.get("qty")
+                        for f in result.findings
+                        if f.code == "WIP_WITHOUT_BOM"
+                    },
                 },
                 conn=conn,
             )
@@ -261,17 +281,20 @@ class ConsolidationService:
     def wip_without_bom(self, campaign: Campaign) -> list[dict[str, Any]]:
         """WIP lines whose assembly has no bill of materials.
 
-        These block the consolidation by design — exploding an assembly with no
-        structure would silently destroy the counted quantity, which is exactly
-        what the legacy inner join did. The BOM referential is frozen during
-        counting, so the actionable remedy is on the counting side: reclassify
-        the line as *WIP assemblé* and count the assembly as itself.
+        Exploding an assembly with no structure credits nothing: its quantity
+        stays out of the consolidated journal. That no longer blocks the
+        consolidation — it is reported, with the quantity — but it is still a
+        decision to take. The BOM referential is frozen during counting, so the
+        actionable remedy is on the counting side: reclassify the line as *WIP
+        assemblé* and count the assembly as itself.
 
-        This returns everything the UI needs to offer that in one click.
+        This returns everything the UI needs to offer that in one click, and
+        reads the nomenclatures exactly as the explosion does — see
+        :meth:`_bom_index`.
         """
         ctx = self.ctx
         items = ctx.referentials.items_by_number(campaign.id)
-        bom = BomIndex(ctx.referentials.list_bom_links(campaign.id))
+        bom = self._bom_index(campaign, items)
         zones = {z.id: z for z in ctx.sheets.list_zones(campaign.id)}
         sheets = {s.id: s for s in ctx.sheets.list_sheets(campaign.id)}
         lines_by_sheet = ctx.sheets.lines_by_sheet(campaign.id)

@@ -197,7 +197,7 @@ univoque — **et l'affiche comme une correction automatique à vérifier**.
 
 | Faiblesse constatée | Traitement dans la solution |
 |---|---|
-| Jointure interne qui perd des quantités | `WIP_WITHOUT_BOM` bloque la consolidation, avec une résolution en un clic |
+| Jointure interne qui perd des quantités | `WIP_WITHOUT_BOM` signale l'assemblage, sa quantité et ses zones — sans bloquer la consolidation — avec une résolution en un clic |
 | Éclatement mono-niveau, structures fantômes | `BomIndex` s'arrête au premier article porteur de stock, traverse les fantômes |
 | Cycle de nomenclature | `find_cycles()` détecté à l'import, `BomCycleError` à l'éclatement |
 | Filtre `<> null and <> 0` qui écarte les lignes | Une case vide compte **zéro** — l'article reste dans le stock compté et son écart apparaît ; `has_entry` ne sert plus qu'à l'avancement d'une zone |

@@ -11,10 +11,12 @@ from ..db import new_id
 from ..domain.controls import check_journals
 from ..domain.enums import (
     AuditAction,
+    CampaignStatus,
     DataSource,
     JournalStatus,
     LocationStatus,
 )
+from ..domain.journal_locations import journal_only_locations
 from ..domain.models import (
     Campaign,
     CountJournalLine,
@@ -366,17 +368,63 @@ class CountingService:
         Disabling a location removes its journal: the specification requires a
         disabled location to leave the perimeter entirely — quantities, values
         and progress denominator alike. Re-activating recreates a pending one.
+
+        **Un emplacement que seul un journal fait exister se désactive aussi.**
+        Il n'est pas au référentiel — l'ERP n'y porte aucun stock — mais son
+        comptage entre dans les écarts. Il y est inscrit au passage, pour que la
+        décision se garde : son journal part avec elle, et sans cette ligne il
+        ne resterait aucune trace de l'emplacement, ni moyen de le remettre.
+
+        **En analyse, seul le retrait est ouvert.** C'est en lisant les écarts
+        qu'on découvre un emplacement qui n'aurait pas dû être inventorié.
+        Le remettre recréerait un journal vide que cette phase ne permet plus
+        de remplir, et qui compterait comme un comptage manquant.
         """
         ctx = self.ctx
-        ctx.guard(campaign, "locations")
+        ctx.guard(campaign, "location_scope")
+        if (
+            campaign.status is CampaignStatus.ANALYSIS
+            and status is LocationStatus.ACTIVE
+        ):
+            raise ConflictError(
+                "En phase d'analyse, un emplacement peut être retiré du "
+                "périmètre mais pas y être remis : son journal serait recréé "
+                "vide, et les journaux de comptage ne se chargent plus à ce "
+                "stade.",
+                status=str(campaign.status),
+            )
         locations = ctx.referentials.locations_by_key(campaign.id)
-        unknown = [str(k) for k in keys if k not in locations]
+        journals = {j.key: j for j in ctx.journals.list(campaign.id)}
+        from_journals = journal_only_locations(journals.values(), locations)
+        unknown = [
+            str(k) for k in keys if k not in locations and k not in from_journals
+        ]
         if unknown:
             raise NotFoundError(
                 "Emplacement(s) inconnu(s) dans cette campagne.", locations=unknown
             )
+        registered = [from_journals[k] for k in keys if k in from_journals]
+        locations = {**locations, **{l.key: l for l in registered}}
+        # Ce qui part avec les journaux, compté avant qu'ils ne partent : la
+        # trace d'audit est le seul endroit où l'on pourra encore le lire.
+        lines_removed: dict[str, int] = {}
+        if status is LocationStatus.DISABLED:
+            lines_by_journal = ctx.journals.lines_by_journal(campaign.id)
+            lines_removed = {
+                str(k): len(lines_by_journal.get(journals[k].id, ()))
+                for k in keys
+                if k in journals
+            }
 
         with ctx.db.transaction() as conn:
+            if registered:
+                ctx.referentials.upsert_warehouses(
+                    self._missing_warehouses(campaign, registered),
+                    actor=ctx.actor, conn=conn,
+                )
+                ctx.referentials.upsert_locations(
+                    registered, actor=ctx.actor, conn=conn
+                )
             updated = ctx.referentials.set_location_status(
                 campaign.id, keys, status, actor=ctx.actor, conn=conn
             )
@@ -407,10 +455,30 @@ class CountingService:
                 after={
                     "status": str(status),
                     "locations": [str(k) for k in keys],
+                    "registeredFromJournal": [str(l.key) for l in registered],
+                    "countedLinesRemoved": lines_removed,
                 },
                 conn=conn,
             )
         return {"updated": updated, "journalsRemoved": removed, "journalsCreated": created}
+
+    def _missing_warehouses(self, campaign: Campaign, locations: Sequence[Any]) -> list[Any]:
+        """Les entrepôts que le référentiel ne connaît pas encore.
+
+        Seulement ceux-là : réécrire un entrepôt existant remettrait son
+        libellé et son type à ceux, par défaut, d'un emplacement né d'un
+        journal.
+        """
+        from ..domain.models import Warehouse
+
+        known = {w.warehouse_id for w in self.ctx.referentials.list_warehouses(campaign.id)}
+        return [
+            Warehouse(campaign_id=campaign.id, warehouse_id=wh, type=kind)
+            for wh, kind in {
+                l.warehouse_id: l.type for l in locations
+                if l.warehouse_id not in known
+            }.items()
+        ]
 
 
 def _kind_for(location: Any) -> Any:

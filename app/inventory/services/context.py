@@ -332,6 +332,7 @@ _ASPECT_LABELS = {
     "items": "Le référentiel articles",
     "boms": "Les nomenclatures",
     "locations": "Le référentiel emplacements",
+    "location_scope": "Le périmètre des emplacements",
     "book_stock": "Le stock ERP",
     "zones": "Les zones GENERIQUE",
     "count_journals": "Les journaux de comptage",

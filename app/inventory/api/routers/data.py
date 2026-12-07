@@ -615,6 +615,7 @@ def list_locations(campaign: CampaignDep, service: Referentials) -> dict[str, An
                 **view.location.model_dump(mode="json"),
                 "hasJournal": view.journal is not None,
                 "journalStatus": str(view.journal.status) if view.journal else None,
+                "journalOnly": view.journal_only,
             }
             for view in locations
         ],

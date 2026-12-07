@@ -4462,6 +4462,8 @@ export interface components {
             earlyCounts: boolean;
             /** Items */
             items: boolean;
+            /** Locationscope */
+            locationScope: boolean;
             /** Locations */
             locations: boolean;
             /** Managers */

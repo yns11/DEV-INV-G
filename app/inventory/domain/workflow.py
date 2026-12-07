@@ -166,6 +166,25 @@ class Editable:
     #: Fermé à la clôture comme tout le reste : le dossier est immuable, et qui
     #: a compté quoi en fait partie.
     managers: bool = False
+    #: Le **périmètre** des emplacements : en retirer un de la campagne, ou l'y
+    #: remettre. Distinct de ``locations``, qui est le référentiel lui-même —
+    #: charger un fichier d'emplacements, changer un type, une zone logistique.
+    #:
+    #: Les deux gelaient ensemble à l'entrée en analyse, et c'est là que la
+    #: règle se trompait. Le référentiel se fige avec le comptage : il décrit le
+    #: terrain qu'on vient de compter. La décision de périmètre, elle, se prend
+    #: aussi en lisant les écarts — c'est devant un écart de dix-neuf pièces sur
+    #: un emplacement technique de l'ERP qu'on comprend qu'il n'aurait jamais dû
+    #: entrer dans l'inventaire. Geler ce geste à ce moment-là laissait l'écart
+    #: dans tous les totaux, sans autre recours que de l'expliquer par une
+    #: cause qui n'en était pas une.
+    #:
+    #: En analyse, seul le **retrait** est ouvert — voir
+    #: ``CountingService.set_location_status`` : remettre un emplacement
+    #: recréerait un journal que cette phase ne permet plus de remplir.
+    #:
+    #: Fermé à la clôture : le périmètre fait partie du dossier.
+    location_scope: bool = False
 
     def as_dict(self) -> dict[str, bool]:
         return {
@@ -185,6 +204,7 @@ class Editable:
             "stockFlow": self.stock_flow,
             "settings": self.settings,
             "managers": self.managers,
+            "locationScope": self.location_scope,
         }
 
 
@@ -203,6 +223,7 @@ _EDITABILITY: dict[CampaignStatus, Editable] = {
     CampaignStatus.PREPARATION: Editable(
         settings=True,
         managers=True,
+        location_scope=True,
         thresholds=True,
         items=True,
         boms=True,
@@ -230,6 +251,7 @@ _EDITABILITY: dict[CampaignStatus, Editable] = {
         # Voir le champ : le personnel bouge le jour J, et c'est précisément là
         # que l'écran se fermait.
         managers=True,
+        location_scope=True,
         thresholds=False,
         items=False,
         boms=False,
@@ -248,6 +270,9 @@ _EDITABILITY: dict[CampaignStatus, Editable] = {
     ),
     CampaignStatus.ANALYSIS: Editable(
         managers=True,
+        # Voir le champ : c'est en lisant les écarts qu'on découvre un
+        # emplacement qui n'aurait pas dû être inventorié.
+        location_scope=True,
         thresholds=False,
         items=False,
         boms=False,

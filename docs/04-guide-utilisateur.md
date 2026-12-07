@@ -850,8 +850,24 @@ et pouvez traiter — toute la campagne.
 
 Sélectionnez les emplacements hors périmètre et **désactivez-les**. Un
 emplacement désactivé quitte **totalement** le périmètre : son journal est
-supprimé, ses quantités et sa valeur sortent de tous les indicateurs, et il ne
-compte plus dans le dénominateur d'avancement.
+supprimé, ses quantités et sa valeur sortent de tous les indicateurs — écarts
+compris — et il ne compte plus dans le dénominateur d'avancement.
+
+**Les emplacements sans stock ERP y figurent aussi.** La liste naît du stock
+ERP, mais un journal de comptage peut arriver sur un emplacement où l'ERP ne
+porte rien : un emplacement technique, une zone de transit. Son comptage entre
+dans les écarts, il est donc dans la liste, marqué **Journal seul** dans la
+colonne *Origine*, et se désactive comme les autres. Il n'y figurait pas, et
+rien ne permettait alors de le sortir du périmètre.
+
+**En analyse, on peut encore retirer un emplacement — pas le remettre.** C'est
+souvent en lisant les écarts qu'on découvre un emplacement qui n'aurait pas dû
+être inventorié. Le retrait reste donc ouvert pendant l'analyse, avec une
+confirmation, parce qu'il ne se défait pas dans cette phase : le journal et ses
+lignes comptées sont supprimés, et les journaux de comptage ne se chargent plus.
+La piste d'audit garde le retrait et le nombre de lignes supprimées. Charger un
+fichier d'emplacements, lui, reste fermé en analyse ; et plus rien ne bouge une
+fois la campagne clôturée.
 
 ### 2.4 Charger les journaux ERP
 

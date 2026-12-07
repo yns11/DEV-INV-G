@@ -298,6 +298,9 @@ class Permissions(Payload):
     #: comptage et analyse compris — parce qu'un périmètre n'est pas une
     #: habilitation et ne fige aucun chiffre : voir ``Editable``.
     managers: bool
+    #: Retirer un emplacement du périmètre, ou l'y remettre. Ouvert jusqu'en
+    #: analyse — où seul le retrait est permis : voir ``Editable``.
+    location_scope: bool = Field(alias="locationScope")
 
 
 class Access(Payload):

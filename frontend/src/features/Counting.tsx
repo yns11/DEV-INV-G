@@ -615,6 +615,8 @@ function LocationsTab({
   const toast = useToast()
   const showError = useErrorToast()
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  // En analyse, le retrait ne se défait pas dans la phase : il se confirme.
+  const [confirming, setConfirming] = useState(false)
 
   const query = useQuery({
     queryKey: ['locations', campaignId],
@@ -627,6 +629,7 @@ function LocationsTab({
     onSuccess: (result, variables) => {
       void queryClient.invalidateQueries()
       setSelected(new Set())
+      setConfirming(false)
       toast.success(
         `${result.updated} emplacement(s) ${variables.status === 'ACTIVE' ? 'réactivé(s)' : 'désactivé(s)'}`,
         variables.status === 'DISABLED'
@@ -651,6 +654,21 @@ function LocationsTab({
         </Badge>
       ),
       value: (row) => String(row.type),
+    },
+    {
+      // Un emplacement que seul un journal fait exister : l'ERP n'y porte aucun
+      // stock, mais son comptage entre dans les écarts. Le dire, c'est dire
+      // pourquoi il est là alors que le stock ERP ne le connaît pas.
+      key: 'journalOnly',
+      label: 'Origine',
+      width: 150,
+      render: (row) =>
+        row.journalOnly ? (
+          <Badge tone="warning">Journal seul</Badge>
+        ) : (
+          <span className="subtle">Stock ERP</span>
+        ),
+      value: (row) => (row.journalOnly ? 'Journal seul' : 'Stock ERP'),
     },
     {
       key: 'status',
@@ -679,14 +697,32 @@ function LocationsTab({
     },
   ]
 
-  const editable = overview.permissions.locations
+  // Le **périmètre**, pas le référentiel : retirer un emplacement reste
+  // possible en analyse, là où le référentiel, lui, est gelé.
+  const editable = overview.permissions.locationScope
+  const inAnalysis = overview.campaign.status === 'ANALYSIS'
+  const selectedKeys = () =>
+    [...selected].map((key) => {
+      const [warehouseId, locationId] = splitCompositeKey(key)
+      return { warehouseId, locationId }
+    })
 
   return (
     <div className="stack">
       <Alert tone="info" title="Périmètre de comptage">
-        Construit automatiquement à partir du stock ERP. Désactiver un emplacement
-        supprime son journal et le sort de tous les indicateurs.
+        Construit automatiquement à partir du stock ERP, plus les emplacements
+        qu’un journal de comptage a fait apparaître sans stock ERP («&nbsp;Journal
+        seul&nbsp;»). Désactiver un emplacement supprime son journal et le sort de
+        tous les indicateurs, écarts compris.
       </Alert>
+      {inAnalysis && editable && (
+        <Alert tone="warning" title="En analyse, un retrait ne se défait pas">
+          Vous pouvez encore retirer un emplacement du périmètre : ses quantités
+          sortent des écarts. Mais son journal et ses lignes comptées sont
+          supprimés, et il ne pourra pas être réactivé dans cette phase — les
+          journaux de comptage ne se chargent plus.
+        </Alert>
+      )}
 
       {selected.size > 0 && editable && (
         <div className="row-wrap">
@@ -695,32 +731,25 @@ function LocationsTab({
             variant="danger"
             disabled={setStatus.isPending}
             onClick={() =>
-              setStatus.mutate({
-                keys: [...selected].map((key) => {
-                  const [warehouseId, locationId] = splitCompositeKey(key)
-                  return { warehouseId, locationId }
-                }),
-                status: 'DISABLED',
-              })
+              inAnalysis
+                ? setConfirming(true)
+                : setStatus.mutate({ keys: selectedKeys(), status: 'DISABLED' })
             }
           >
             Désactiver {selected.size} emplacement(s)
           </Button>
-          <Button
-            size="sm"
-            disabled={setStatus.isPending}
-            onClick={() =>
-              setStatus.mutate({
-                keys: [...selected].map((key) => {
-                  const [warehouseId, locationId] = splitCompositeKey(key)
-                  return { warehouseId, locationId }
-                }),
-                status: 'ACTIVE',
-              })
-            }
-          >
-            Réactiver
-          </Button>
+          {/* Réactiver recrée un journal vide : en analyse il ne pourrait plus
+              être rempli, et le serveur le refuse. Ne pas offrir le bouton
+              vaut mieux que l'offrir pour afficher un refus. */}
+          {!inAnalysis && (
+            <Button
+              size="sm"
+              disabled={setStatus.isPending}
+              onClick={() => setStatus.mutate({ keys: selectedKeys(), status: 'ACTIVE' })}
+            >
+              Réactiver
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             Désélectionner
           </Button>
@@ -743,6 +772,41 @@ function LocationsTab({
           )}
         </AsyncBoundary>
       </Card>
+
+      {confirming && (
+        <Modal
+          title={`Retirer ${selected.size} emplacement(s) du périmètre ?`}
+          onClose={() => setConfirming(false)}
+          width={540}
+          footer={
+            <>
+              <Button variant="ghost" disabled={setStatus.isPending} onClick={() => setConfirming(false)}>
+                Annuler
+              </Button>
+              <Button
+                variant="danger"
+                disabled={setStatus.isPending}
+                onClick={() => setStatus.mutate({ keys: selectedKeys(), status: 'DISABLED' })}
+              >
+                {setStatus.isPending ? 'Retrait…' : 'Retirer du périmètre'}
+              </Button>
+            </>
+          }
+        >
+          <div className="stack" style={{ gap: 'var(--space-2)' }}>
+            <p>La campagne est en analyse. Ce retrait :</p>
+            <ul className="stack" style={{ gap: 'var(--space-1)' }}>
+              <li>sort ces emplacements des écarts, des valeurs et de tous les indicateurs ;</li>
+              <li>supprime leur journal de comptage et ses lignes ;</li>
+              <li>
+                <strong>ne peut pas être défait dans cette phase</strong> : un emplacement
+                ne se réactive plus en analyse.
+              </li>
+            </ul>
+            <p className="subtle">Le retrait est inscrit dans la piste d’audit, avec le nombre de lignes supprimées.</p>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

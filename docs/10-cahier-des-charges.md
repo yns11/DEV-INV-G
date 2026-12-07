@@ -464,6 +464,8 @@ posée explicitement et à trois reprises (`guide §1.6`, `§2.1`, `§2.9`).
 
 ### EX-REF-4 — Désactiver des emplacements hors périmètre
 - **Résultat** : sortie **totale** du périmètre (journal supprimé, quantités et valeur hors de tous les indicateurs, hors dénominateur d'avancement).
+- **Un journal suffit à faire exister un emplacement** : celui que l'ERP ne porte pas en stock mais qu'un journal de comptage a fait apparaître figure dans la liste (« Journal seul ») et se désactive ; il est alors inscrit au référentiel, où la décision se garde. — `domain/journal_locations.py`.
+- **Le périmètre se décide jusqu'en analyse** (décision du 7 décembre 2026) : la permission `locationScope` est distincte du référentiel des emplacements, qui reste gelé à l'entrée en analyse. En analyse, **seul le retrait** est permis — une réactivation recréerait un journal vide que cette phase ne laisse plus remplir. Rien n'est permis après clôture.
 - **Statut** : **[CO]** — `guide §2.3`.
 
 ## D.3 Référence de stock

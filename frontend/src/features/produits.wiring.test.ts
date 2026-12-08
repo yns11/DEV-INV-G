@@ -28,6 +28,7 @@ const DIALOG = read('../components/CauseDialog.tsx')
 const EXPLAIN = read('../components/ExplainModal.tsx')
 const NAVIGATION = read('../lib/navigation.ts')
 const API = read('../lib/api.ts')
+const SHARES = read('../lib/causeShares.ts')
 
 // --------------------------------------------------------------------------- //
 // 1. L'onglet Produits fabriqués
@@ -216,7 +217,9 @@ describe('la cause se pose là où on regarde les chiffres', () => {
     /* Ce qui décide du sort d'un commentaire vide : là, le champ montre ce
        qu'il va remplacer ; ici, il ne montre rien. */
     for (const source of [VARIANCES, CAUSES]) {
-      expect(source).toContain('assigning.length === 1 ? assigning[0]!.causeCode : null')
+      expect(source).toContain(
+        'initialCauses={assigning.length === 1 ? (assigning[0]!.causes ?? []) : []}',
+      )
       expect(source).toContain("assigning.length === 1 ? assigning[0]!.comment : ''")
     }
   })
@@ -228,9 +231,12 @@ describe('la cause se pose là où on regarde les chiffres', () => {
   it('le lot part en un seul appel', () => {
     /* Un appel par ligne donnerait autant de transactions et d'entrées d'audit,
        et un échec au milieu laisserait la moitié du lot posée. */
+    /* Les deux vues passent par le même envoi, qui choisit la route : une ligne
+       est écrite telle qu'elle est à l'écran, un lot part d'un bloc. */
     for (const source of [VARIANCES, CAUSES]) {
-      expect(source).toContain('api.saveVarianceCauses(')
+      expect(source).toContain('saveCauses(campaignId, items,')
     }
+    expect(SHARES).toContain('api.saveVarianceCauses(campaignId, { itemNumbers, causes, comment })')
     const client = API.slice(API.indexOf('  saveVarianceCauses:'))
     expect(client.slice(0, 400)).toContain('itemNumbers: string[]')
   })

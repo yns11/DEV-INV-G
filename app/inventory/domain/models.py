@@ -1915,6 +1915,42 @@ class AssignableCause(DomainModel):
     description: str = ""
     display_order: int = 0
     active: bool = True
+    #: L'une des causes d'origine du site, par opposition à celles ajoutées
+    #: depuis l'application.
+    is_builtin: bool = False
+
+
+class CauseShare(DomainModel):
+    """Une des causes d'un écart : laquelle, ce qu'on en dit, et sa part.
+
+    Un écart en porte jusqu'à trois. La part est facultative : on sait souvent
+    *quelles* causes ont joué bien avant de savoir *combien* chacune pèse.
+    """
+
+    cause_code: str
+    comment: str = ""
+    #: La part de l'écart que cette cause explique, en pour cent — ``None``
+    #: quand elle n'a pas été chiffrée.
+    share_pct: Decimal | None = None
+
+    @field_validator("cause_code", mode="before")
+    @classmethod
+    def _code(cls, v: Any) -> str:
+        return str(v or "").strip()
+
+    @field_validator("comment", mode="before")
+    @classmethod
+    def _comment(cls, v: Any) -> str:
+        return str(v or "").strip()
+
+    @field_validator("share_pct", mode="before")
+    @classmethod
+    def _share(cls, v: Any) -> Any:
+        # Une case laissée vide n'est pas « zéro pour cent » : c'est « pas
+        # chiffré ». Les deux n'ont pas le même sens dans la répartition.
+        if v is None or (isinstance(v, str) and not v.strip()):
+            return None
+        return v
 
 
 class VarianceAnalysis(DomainModel):
@@ -1923,8 +1959,38 @@ class VarianceAnalysis(DomainModel):
     id: str
     campaign_id: str
     item_number: str
+    #: La cause **principale** — le reflet de la première de :attr:`causes`.
+    #: Gardée ici parce que tout ce qui demande « cet écart a-t-il une cause ? »
+    #: — la clôture, les exports, la publication — n'a besoin que d'elle.
     cause_code: str | None = None
+    #: Le commentaire de la cause principale.
     comment: str = ""
+    #: Toutes les causes de l'écart, dans l'ordre, jusqu'à trois.
+    causes: list[CauseShare] = Field(default_factory=list)
+
+    @model_validator(mode="after")
+    def _mirror_first_cause(self) -> Self:
+        """Tenir la cause principale et la liste d'accord, d'où qu'on écrive.
+
+        Deux façons de dire la même chose finissent par dire deux choses. Ici
+        l'une se déduit de l'autre, à la construction : la liste, quand elle
+        existe, décide — sa première cause devient la cause principale ; une
+        cause principale donnée seule devient une liste d'une cause. Aucun
+        appelant n'a donc à penser à écrire les deux.
+
+        Un commentaire sans cause reste où il est : on peut noter ce qu'on a
+        constaté avant de savoir à quoi l'attribuer.
+        """
+        if self.causes:
+            first = self.causes[0]
+            object.__setattr__(self, "cause_code", first.cause_code)
+            object.__setattr__(self, "comment", first.comment)
+        elif self.cause_code:
+            object.__setattr__(
+                self, "causes",
+                [CauseShare(cause_code=self.cause_code, comment=self.comment)],
+            )
+        return self
     analyst: str | None = None
     #: Set when the analyst confirms the residual is understood and accepted.
     accepted: bool = False

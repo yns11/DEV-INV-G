@@ -177,7 +177,7 @@ de volumétrie et de performance.
 | **Éclatement (WIP)** | Le remplacement d'un ensemble compté par ses composants, via la nomenclature |
 | **Ajustement** | Un mouvement de stock posté après le comptage. **Pas** une correction d'écart |
 | **Backflush** | Écart de consommation : ce que la production déclarée explique d'un écart |
-| **Cause** | Explication d'un écart, choisie dans un référentiel de site de 14 causes |
+| **Cause** | Explication d'un écart, choisie dans un référentiel de site — 14 causes d'origine, complétées depuis l'application. Un écart en porte **jusqu'à trois** |
 | **Gestionnaire** | Une personne déclarée sur la campagne, autorisée à la modifier |
 | **Périmètre (d'un gestionnaire)** | Les entrepôts et zones qui lui sont affectés. **Un filtre, jamais une permission** |
 
@@ -764,6 +764,9 @@ posée explicitement et à trois reprises (`guide §1.6`, `§2.1`, `§2.9`).
 
 ### EX-ANA-5 — Affecter des causes
 - Référentiel de **site**, hors campagne, de **14 causes standard**, repris de l'existant.
+- **Le référentiel se complète depuis l'application, à toute phase** — clôture comprise : ajouter, corriger le libellé, désactiver. Une cause ne se supprime pas et son code ne change pas : des écarts la citent. Désactivée, elle n'est plus proposée mais ne quitte aucun écart.
+- **Un écart porte jusqu'à trois causes**, chacune avec son commentaire et une **part en % facultative**. Les parts ne dépassent pas 100 % mais n'ont pas à l'atteindre ; la répartition par cause pondère en conséquence, et ce qui n'est attribué à aucune cause va à « Non affecté ».
+- **La première cause est la principale** : c'est elle que lisent la clôture, les exports et l'archive, à l'endroit où ils l'ont toujours lue.
 - **La part non affectée est affichée explicitement** : c'est elle qui alimente le plan d'action de la campagne suivante.
 - **Une proposition IA apparaît à côté de la décision, jamais à sa place.**
 - **Statut** : **[CO]**.

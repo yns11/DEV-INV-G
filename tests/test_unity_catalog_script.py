@@ -154,14 +154,14 @@ class TestApplyingTheRealFile:
         assert combien == len(client.statement_execution.calls)
         assert combien > 15
 
-    def test_le_schema_et_les_treize_tables_y_sont(self):
+    def test_le_schema_et_les_quatorze_tables_y_sont(self):
         client = FakeClient()
         uc.apply(client, "w-1", DDL.read_text(encoding="utf-8"))
         envoyees = [c["statement"] for c in client.statement_execution.calls]
 
         assert any(s.startswith("CREATE SCHEMA") for s in envoyees)
         creations = [s for s in envoyees if s.startswith("CREATE TABLE")]
-        assert len(creations) == 13
+        assert len(creations) == 14
         assert any("publication" in s for s in creations), "le manifeste qui manquait"
         # Le référentiel des causes : sans lui, le catalogue porte des codes
         # d'écart — « 1 », « 11 », « 99 » — que rien n'y permet de nommer.

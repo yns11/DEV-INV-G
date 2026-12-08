@@ -571,10 +571,12 @@ def current_consolidation(campaign: CampaignDep, consolidation: Consolidation) -
 def wip_without_bom(campaign: CampaignDep, consolidation: Consolidation) -> list[dict[str, Any]]:
     """WIP lines whose assembly has no bill of materials.
 
-    They block the consolidation on purpose: exploding an assembly with no
-    structure would silently destroy the counted quantity. Since the BOM
-    referential is frozen during counting, the remedy is to reclassify the line
-    as *WIP assemblé* — which is what ``POST /reclassify-wip`` does.
+    They no longer block the consolidation: their quantity is left out of
+    the journal and reported. Each row says **why** the assembly cannot be
+    exploded — no recipe loaded, every link retired, every component ignored —
+    because each case calls for a different fix. Two remedies: load or repair
+    the recipe (the BOM stays editable during counting), or reclassify the
+    line as *WIP assemblé* with ``POST /reclassify-wip``.
     """
     return consolidation.wip_without_bom(campaign)
 

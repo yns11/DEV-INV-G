@@ -1,19 +1,25 @@
-"""Supprimer les journaux de comptage sélectionnés.
+"""Supprimer le comptage des journaux sélectionnés.
 
-Un journal arrivé par erreur — mauvais fichier, mauvais emplacement, même
-journal ERP chargé sous deux clés — restait dans la liste, comptait dans
-l'avancement et dans les écarts. La seule façon de s'en débarrasser était de
-désactiver son emplacement, ce qui est une autre décision : « cet emplacement
-n'est pas à compter », et non « ce comptage n'a pas eu lieu ».
+Un comptage arrivé par erreur — mauvais fichier, mauvais emplacement, journal
+posté trop tôt — restait dans l'avancement et dans les écarts. La seule façon
+de s'en débarrasser était de désactiver son emplacement, ce qui est une autre
+décision : « cet emplacement n'est pas à compter », et non « ce comptage n'a
+pas eu lieu ».
+
+**Le journal reste, son contenu part.** La première version supprimait le
+journal lui-même : cinquante-six journaux postés qu'on supprimait faisaient
+cinquante-six journaux de moins dans la liste, alors qu'ils sont cinquante-six
+journaux de plus à compter. Douze en attente et cinquante-six postés supprimés
+doivent donner soixante-huit en attente.
 
 Ce que ces contrôles fixent :
 
-* les journaux choisis partent avec leurs lignes, et eux seuls ;
-* l'emplacement reste dans le périmètre, sans journal — un import lui en recrée
-  un ;
+* les journaux choisis sont vidés et redeviennent « en attente », eux seuls ;
+* le nombre de journaux ne change pas ;
+* un nouvel import les remplit de nouveau ;
 * la piste d'audit garde ce qui est parti ;
 * un journal scellé, un journal d'une autre campagne, une campagne en analyse :
-  refusés, et rien n'est supprimé.
+  refusés, et rien n'est touché.
 """
 
 from __future__ import annotations
@@ -26,7 +32,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from inventory.domain.enums import CampaignStatus, LocationStatus
+from inventory.domain.enums import CampaignStatus, JournalStatus, LocationStatus
 from inventory.errors import ConflictError, FrozenError, NotFoundError
 
 pytestmark = pytest.mark.postgres
@@ -123,32 +129,64 @@ def site(db):
     return etat
 
 
-class TestLesJournauxChoisisPartent:
-    def test_avec_leurs_lignes(self, site):
-        lignes = len(site.ctx.journals.list_lines(site.journaux()["MAG / A01"].id))
-        assert lignes == 3
+class TestLesJournauxChoisisSontVides:
+    def test_leurs_lignes_partent(self, site):
+        journal = site.journaux()["MAG / A01"]
+        assert len(site.ctx.journals.list_lines(journal.id)) == 3
 
         rendu = site.supprimer("MAG / A01")
 
         assert rendu == {"deleted": 1, "linesRemoved": 3}
-        assert "MAG / A01" not in site.journaux()
+        assert site.ctx.journals.list_lines(journal.id) == []
 
-    def test_plusieurs_d_un_coup(self, site):
-        rendu = site.supprimer("MAG / A01", "MAG / A02")
-        assert rendu["deleted"] == 2
-        assert not {"MAG / A01", "MAG / A02"} & set(site.journaux())
+    def test_ils_redeviennent_en_attente(self, site):
+        """Postés hier, à compter de nouveau aujourd'hui."""
+        assert site.journaux()["MAG / A01"].status is JournalStatus.POSTED
+
+        site.supprimer("MAG / A01")
+
+        journal = site.journaux()["MAG / A01"]
+        assert journal.status is JournalStatus.PENDING
+        assert journal.posted_at is None
+
+    def test_le_nombre_de_journaux_ne_change_pas(self, site):
+        """Le cas signalé : 12 en attente + 56 postés supprimés = 68 en attente.
+
+        Ici, sur le jeu simple : cinq journaux, tous postés ; en supprimer deux
+        doit en laisser cinq, dont deux en attente — pas trois journaux.
+        """
+        avant = site.ctx.journals.progress(site.campagne.id)
+        assert (avant["total"], avant["pending"]) == (5, 0)
+
+        site.supprimer("MAG / A01", "MAG / A02")
+
+        apres = site.ctx.journals.progress(site.campagne.id)
+        assert apres["total"] == 5
+        assert apres["pending"] == 2
+        assert apres["complete"] == avant["complete"] - 2
+
+    def test_un_journal_force_au_stock_erp_aussi(self, site):
+        from inventory.services.counting_service import CountingService
+
+        journal = site.journaux()["MAG / A01"]
+        CountingService(site.ctx).set_status(
+            site.campagne, [journal.id], JournalStatus.BOOK_ENFORCED
+        )
+        site.supprimer("MAG / A01")
+
+        assert site.journaux()["MAG / A01"].status is JournalStatus.PENDING
+        assert site.ctx.journals.list_lines(journal.id) == []
 
     def test_les_autres_ne_bougent_pas(self, site):
-        avant = {
-            cle: len(site.ctx.journals.list_lines(j.id))
-            for cle, j in site.journaux().items() if cle != "MAG / A01"
-        }
+        def photo():
+            return {
+                cle: (j.status, len(site.ctx.journals.list_lines(j.id)))
+                for cle, j in site.journaux().items() if cle != "MAG / A01"
+            }
+
+        avant = photo()
         site.supprimer("MAG / A01")
-        apres = {
-            cle: len(site.ctx.journals.list_lines(j.id))
-            for cle, j in site.journaux().items()
-        }
-        assert apres == avant
+        assert photo() == avant
 
     def test_un_identifiant_cite_deux_fois_ne_compte_qu_une(self, site):
         jid = site.journaux()["MAG / A01"].id
@@ -161,17 +199,23 @@ class TestLesJournauxChoisisPartent:
         assert site.comptes()[("S-102", "MAG", "A01")] == Decimal("0")
 
 
-class TestLEmplacementReste:
-    def test_dans_le_perimetre_sans_journal(self, site):
+class TestLeJournalReste:
+    def test_son_emplacement_garde_son_journal(self, site):
         site.supprimer("MAG / A01")
         assert site.emplacements()["MAG / A01"] == {
-            "status": LocationStatus.ACTIVE, "journal": False,
+            "status": LocationStatus.ACTIVE, "journal": True,
         }
 
-    def test_un_nouvel_import_lui_recree_un_journal(self, site):
+    def test_c_est_le_meme_journal(self, site):
+        """Vidé, pas recréé : ce qui le désigne ailleurs le désigne toujours."""
+        avant = site.journaux()["MAG / A01"].id
+        site.supprimer("MAG / A01")
+        assert site.journaux()["MAG / A01"].id == avant
+
+    def test_un_nouvel_import_le_remplit(self, site):
         site.supprimer("MAG / A01")
         site.fichier(site.imports.import_journal_lines, JOURNAUX[0])
-        assert "MAG / A01" in site.journaux()
+        assert site.journaux()["MAG / A01"].status is JournalStatus.POSTED
         assert site.comptes()[("S-102", "MAG", "A01")] == Decimal("1180")
 
 
@@ -186,6 +230,7 @@ class TestLaTraceReste:
             {"location": "MAG / A01", "status": "POSTED", "lines": 3}
         ]
         assert "1 journal(aux)" in evenement.summary
+        assert "remis en attente" in evenement.summary
         assert "3 ligne(s)" in evenement.summary
 
 
@@ -195,34 +240,45 @@ class TestCeQuiEstRefuse:
         valide = site.journaux()["MAG / A01"].id
         with pytest.raises(NotFoundError):
             site.supprimer_ids([valide, str(uuid.uuid4())])
-        assert "MAG / A01" in site.journaux()
+        assert site.journaux()["MAG / A01"].status is JournalStatus.POSTED
+        assert len(site.ctx.journals.list_lines(valide)) == 3
 
     def test_le_journal_d_une_autre_campagne(self, site, db):
         """La permission porte sur la campagne de l'URL ; l'identifiant, non."""
         autre = _campagne(db)
         etranger = next(iter(autre.ctx.journals.list(autre.campagne.id)))
+        lignes = len(autre.ctx.journals.list_lines(etranger.id))
         with pytest.raises(NotFoundError):
             site.supprimer_ids([etranger.id])
-        assert etranger.id in {
-            j.id for j in autre.ctx.journals.list(autre.campagne.id)
-        }
+        intact = next(
+            j for j in autre.ctx.journals.list(autre.campagne.id)
+            if j.id == etranger.id
+        )
+        assert intact.status is etranger.status
+        assert len(autre.ctx.journals.list_lines(etranger.id)) == lignes > 0
 
     def test_le_depot_lui_meme_ne_sort_pas_de_la_campagne(self, site, db):
         """La garde du service ne doit pas être la seule : le dépôt filtre aussi."""
         autre = _campagne(db)
         etranger = next(iter(autre.ctx.journals.list(autre.campagne.id)))
-        assert site.ctx.journals.delete_journals(
-            site.campagne.id, [etranger.id]
+        lignes = len(autre.ctx.journals.list_lines(etranger.id))
+        assert site.ctx.journals.reset_journals(
+            site.campagne.id, [etranger.id], actor="demo"
         ) == 0
-        assert etranger.id in {
-            j.id for j in autre.ctx.journals.list(autre.campagne.id)
-        }
+        intact = next(
+            j for j in autre.ctx.journals.list(autre.campagne.id)
+            if j.id == etranger.id
+        )
+        assert intact.status is etranger.status
+        assert len(autre.ctx.journals.list_lines(etranger.id)) == lignes > 0
 
     def test_un_journal_scelle(self, site):
         site.ctx.journals.seal(site.campagne.id, [("MAG", "A01")], actor="demo")
         with pytest.raises(ConflictError):
             site.supprimer("MAG / A01", "MAG / A02")
-        assert {"MAG / A01", "MAG / A02"} <= set(site.journaux())
+        # Ni le scellé, ni son voisin de lot : tout ou rien.
+        assert site.journaux()["MAG / A02"].status is JournalStatus.POSTED
+        assert site.ctx.journals.list_lines(site.journaux()["MAG / A02"].id)
 
     def test_une_campagne_en_analyse(self, site):
         site.campagne = site.campagnes.transition(
@@ -230,7 +286,7 @@ class TestCeQuiEstRefuse:
         )
         with pytest.raises(FrozenError):
             site.supprimer("MAG / A01")
-        assert "MAG / A01" in site.journaux()
+        assert site.journaux()["MAG / A01"].status is JournalStatus.POSTED
 
     def test_une_selection_vide_ne_fait_rien(self, site):
         assert site.supprimer_ids([]) == {"deleted": 0, "linesRemoved": 0}

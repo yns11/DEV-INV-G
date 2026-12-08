@@ -149,16 +149,26 @@ export function ConsolidationTab({
                   <th>Zone</th>
                   <th>Article</th>
                   <th className="num">Quantité</th>
+                  {/* « Sans nomenclature » recouvre quatre situations, et une
+                      seule se corrige en chargeant un fichier. Sans cette
+                      colonne, charger la structure qui manque et retrouver le
+                      même avertissement laisse croire que le chargement n'a
+                      rien fait. */}
+                  <th>Pourquoi il ne s’éclate pas</th>
                 </tr>
               </thead>
               <tbody>
-                {orphanRows.slice(0, 15).map((row) => (
+                {/* Toutes, et non les quinze premières : le tableau défile, et
+                    une liste tronquée sans le dire laissait croire qu'il n'y
+                    en avait que quinze. */}
+                {orphanRows.slice(0, 500).map((row) => (
                   <tr key={row.lineId}>
                     <td>{row.zoneCode}</td>
                     <td className="mono">{row.itemNumber}</td>
                     <td className="num">
                       {qty(row.qty)} {row.unit}
                     </td>
+                    <td>{row.reasonLabel}</td>
                   </tr>
                 ))}
               </tbody>

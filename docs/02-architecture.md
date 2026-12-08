@@ -100,7 +100,7 @@ campaign ──┬── item          (référentiel articles figé)
            │                       └── arbitration
            ├── consolidation_run ── consolidation_line / wip_breakdown
            ├── adjustment_line
-           ├── variance_analysis
+           ├── variance_analysis ── variance_cause
            └── audit_event
 ```
 

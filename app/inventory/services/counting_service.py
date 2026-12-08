@@ -360,18 +360,21 @@ class CountingService:
     def delete_journals(
         self, campaign: Campaign, journal_ids: Sequence[str]
     ) -> dict[str, int]:
-        """Supprimer des journaux de comptage, avec leurs lignes.
+        """Supprimer le **comptage** de journaux : les vider, les remettre en attente.
 
-        Le geste qui manquait pour défaire un chargement : un journal arrivé
-        par erreur — mauvais fichier, mauvais emplacement, journal ERP importé
-        deux fois sous deux clés — restait dans la liste, comptait dans
-        l'avancement et dans les écarts, et la seule façon de s'en débarrasser
-        était de désactiver son emplacement, ce qui est une autre décision.
+        Le geste qui manquait pour défaire un chargement : un comptage arrivé
+        par erreur — mauvais fichier, mauvais emplacement, journal posté trop
+        tôt — restait dans l'avancement et dans les écarts, et la seule façon
+        de s'en débarrasser était de désactiver son emplacement, ce qui est une
+        autre décision.
 
-        L'emplacement, lui, **reste dans le périmètre** : il se retrouve sans
-        journal, comme avant son premier comptage, et un nouvel import lui en
-        recrée un. Supprimer un journal dit « ce comptage n'a pas eu lieu », pas
-        « cet emplacement n'est pas à compter ».
+        Le journal, lui, **reste** : ses lignes partent et il redevient « en
+        attente », comme avant son premier comptage. C'est ce que dit le geste —
+        « ce comptage n'a pas eu lieu », pas « cet emplacement n'est pas à
+        compter » — et c'est ce que l'avancement doit montrer : cinquante-six
+        journaux postés qu'on supprime sont cinquante-six journaux de plus à
+        compter, pas cinquante-six de moins dans la liste. La première version
+        les faisait disparaître, et le total des journaux baissait d'autant.
 
         Un journal **scellé** se refuse : il porte la référence d'un comptage
         avancé, et le desceller est un geste à part, qui demande son motif.
@@ -409,14 +412,16 @@ class CountingService:
         ]
         lines = sum(entry["lines"] for entry in removed)
         with ctx.db.transaction() as conn:
-            deleted = ctx.journals.delete_journals(campaign.id, wanted, conn=conn)
+            deleted = ctx.journals.reset_journals(
+                campaign.id, wanted, actor=ctx.actor, conn=conn
+            )
             ctx.record(
                 campaign_id=campaign.id,
                 action=AuditAction.DELETE,
                 entity_type="count_journal",
                 summary=(
-                    f"{deleted} journal(aux) de comptage supprimé(s), "
-                    f"{lines} ligne(s) comptée(s) avec."
+                    f"{deleted} journal(aux) de comptage vidé(s) et remis en "
+                    f"attente, {lines} ligne(s) comptée(s) supprimée(s)."
                 ),
                 # Ce qui est parti, nommé : c'est le seul endroit où l'on pourra
                 # encore lire quel emplacement, à quel statut, et combien de

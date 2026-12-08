@@ -46,6 +46,8 @@ export function varianceFlags(row: {
   bookOnly?: boolean
   countedOnly?: boolean
   causeCode?: string | null
+  /** Toutes les causes de l'écart — la première est `causeCode`. */
+  causes?: Array<{ causeCode: string }> | null
   aiSuggestedCause?: string | null
   aiRationale?: string | null
 }): VarianceFlag[] {
@@ -54,7 +56,12 @@ export function varianceFlags(row: {
   if (row.bookOnly) flags.push({ label: 'non compté', tone: 'warning' })
   if (row.countedOnly) flags.push({ label: 'hors ERP', tone: 'info' })
   if (row.causeCode) {
-    flags.push({ label: `cause ${row.causeCode}`, tone: 'success' })
+    // Une étiquette par cause : un écart partagé entre deux causes doit
+    // répondre au filtre de chacune, pas seulement à celui de la première.
+    const codes = row.causes?.length
+      ? row.causes.map((cause) => cause.causeCode)
+      : [row.causeCode]
+    for (const code of codes) flags.push({ label: `cause ${code}`, tone: 'success' })
   } else if (row.aiSuggestedCause) {
     // La proposition n'apparaît que tant qu'aucune cause n'est retenue : une
     // fois la décision prise, la rappeler à côté d'elle laisse croire qu'il

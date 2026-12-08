@@ -95,10 +95,11 @@ def set_status(
 def delete_journals(
     campaign: CampaignDep, payload: JournalDeleteRequest, service: Service
 ) -> dict[str, int]:
-    """Supprime les journaux sélectionnés et leurs lignes comptées.
+    """Supprime le comptage des journaux sélectionnés.
 
-    L'emplacement reste dans le périmètre, sans journal : un nouvel import lui
-    en recrée un. Un journal scellé est refusé.
+    Leurs lignes comptées partent et ils redeviennent « en attente » : le
+    journal reste dans la liste, à compter de nouveau. Un journal scellé est
+    refusé.
     """
     return service.delete_journals(campaign, payload.journal_ids)
 

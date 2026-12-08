@@ -151,6 +151,7 @@ SNAPSHOT_TABLES: tuple[SnapshotTable, ...] = (
     # Analyse
     SnapshotTable("adjustment_line"),
     SnapshotTable("variance_analysis"),
+    SnapshotTable("variance_cause"),
 )
 
 #: Table → pourquoi elle n'entre pas dans un point de restauration.
@@ -237,6 +238,11 @@ UNTRACKED_ROUTES: dict[str, str] = {
     "table_export": "lecture : un classeur rendu, rien d'écrit",
     "ask": "lecture : une question posée à l'assistant",
     "ask_with_files": "lecture : une question posée à l'assistant",
+    # Le référentiel des causes est commun à toutes les campagnes : il n'entre
+    # pas dans l'état d'une campagne — voir EXCLUDED_TABLES — et une cause
+    # ajoutée n'est jamais retirée par un retour en arrière.
+    "create_cause": "référentiel des causes : commun à toutes les campagnes",
+    "update_cause": "référentiel des causes : commun à toutes les campagnes",
     "create_snapshot": "c'est la prise d'un point",
     "restore_snapshot": "la restauration prend le sien, étiqueté comme tel",
     "delete_snapshot": "ne touche qu'aux points eux-mêmes",

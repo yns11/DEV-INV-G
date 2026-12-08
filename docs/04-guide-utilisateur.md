@@ -282,6 +282,37 @@ Exception à cette règle : un article compté **alors que l'ERP n'en connaissai
 aucun stock** est toujours matériel. Du stock inconnu du système n'est jamais
 une différence d'arrondi.
 
+#### Les causes d'écart
+
+Sous les seuils, la carte **Causes d'écart** porte la liste dans laquelle on
+choisit la cause d'un écart : les quatorze causes d'origine du site — « 1 — Écart
+réception », … « 99 — Autre / à qualifier » — et celles que vous y ajoutez.
+
+**Elle se complète à toute phase**, clôture comprise. Ajouter une cause ne change
+aucun chiffre, et c'est en analysant — pas en préparant — qu'on s'aperçoit qu'il
+en manque une. Il suffit de pouvoir écrire sur la campagne ; un lecteur voit la
+liste sans pouvoir la modifier.
+
+| Geste | Ce qu'il fait |
+|---|---|
+| **Ajouter** | un code (1 à 12 caractères, sans espace : `14`, `PESEE`), un libellé, et si vous voulez une famille. La cause est proposée aussitôt, dans toutes les campagnes |
+| **Corriger** le libellé ou la famille | directement dans la liste ; la correction vaut pour tous les écarts qui citent la cause |
+| **Désactiver** | la cause n'est plus proposée, mais **ne quitte aucun écart** qui la porte déjà — et cet écart reste modifiable sans qu'on l'oblige à en changer |
+
+Trois choses ne se font pas, et c'est voulu : **changer le code** d'une cause
+(c'est par lui que les écarts la désignent), **réutiliser un code** déjà pris
+(cela renommerait la première sous les écarts qui la citent), et **supprimer**
+une cause — des écarts, parfois d'une campagne clôturée, la citent. On la
+désactive.
+
+Un code numérique se range à sa valeur : `14` vient après `13` et avant `99`,
+qui reste en fin de liste parce que c'est le dernier recours.
+
+> Le référentiel est **de site** : il est commun à toutes les campagnes, et un
+> [point de restauration](#revenir-en-arrière--les-points-de-restauration) ne le
+> ramène pas en arrière — revenir sur une campagne ne doit pas retirer une cause
+> qu'une autre emploie.
+
 ### 1.6 Préparer les feuilles de comptage
 
 **Référentiels & seuils → Feuilles de comptage.**
@@ -971,16 +1002,21 @@ montrer. Ces emplacements-là sont résumés dans un bandeau au-dessus de la lis
 avec le journal retenu et celui qui ne l'est pas — c'est le seul renseignement
 utile, et sans lui les retirer de la liste les cacherait.
 
-### 2.6 bis Supprimer des journaux de comptage
+### 2.6 bis Supprimer le comptage de journaux
 
-**Journaux de comptage** : cochez les journaux, puis **Supprimer**, et confirmez.
+**Journaux de comptage** : cochez les journaux, puis **Supprimer le comptage**,
+et confirmez.
 
-Les journaux partent avec leurs lignes comptées — importées comme saisies à la
-main — et sortent de l'avancement et des écarts. **Leurs emplacements restent
-dans le périmètre**, sans journal : un nouvel import leur en recrée un. C'est ce
-qui distingue ce geste de la désactivation d'un emplacement (2.3) : supprimer un
-journal dit « ce comptage n'a pas eu lieu », pas « cet emplacement n'est pas à
-compter ».
+Leurs lignes comptées — importées comme saisies à la main — sont supprimées, et
+**les journaux redeviennent « en attente »**, qu'ils aient été postés, forcés au
+stock ERP ou en cours. Ils restent dans la liste, à compter de nouveau : douze
+journaux en attente et cinquante-six postés dont on supprime le comptage font
+soixante-huit journaux en attente, et le total ne change pas. Un nouvel import
+les remplit.
+
+C'est ce qui distingue ce geste de la désactivation d'un emplacement (2.3) :
+supprimer un comptage dit « ce comptage n'a pas eu lieu », pas « cet
+emplacement n'est pas à compter ».
 
 Possible pendant le comptage seulement. Un journal **scellé** est refusé : il
 porte la référence d'un comptage avancé, et se descelle d'abord. La piste
@@ -1317,8 +1353,9 @@ La référence et sa désignation restent affichées dans une seule colonne ; ce
 les filtres qui se sont ajoutés, pas des colonnes.
 
 **Affecter une cause sans changer d'écran.** À droite de chaque ligne, à côté du
-bouton qui appelle l'IA, un second bouton ouvre une fenêtre où se saisissent la
-cause et un commentaire libre. C'est en regardant les chiffres qu'on sait quoi
+bouton qui appelle l'IA, un second bouton ouvre une fenêtre où se saisissent
+**jusqu'à trois causes**, chacune avec son commentaire et, si vous savez la
+chiffrer, sa part de l'écart (voir [3.4](#34-affecter-les-causes)). C'est en regardant les chiffres qu'on sait quoi
 écrire, et faire le tour par un autre écran pour le noter est le meilleur moyen
 de ne pas le noter. Les deux se retrouvent dans **Analyses et causes → Causes**,
 où ils restent modifiables.
@@ -1344,7 +1381,7 @@ bouton les rend si vous le voulez, et le total suit.
 
 | | Ce qu'il contient | Ce à quoi il sert |
 |---|---|---|
-| **Excel** | tout, lignes sans écart comprises, plus *Produit fabriqué*, *Part backflush*, *Inexpliqué*, *Cause* et *Commentaire* | recouper, filtrer, prouver que le comptage a couvert une référence |
+| **Excel** | tout, lignes sans écart comprises, plus *Produit fabriqué*, *Part backflush*, *Inexpliqué*, *Cause*, *Commentaire* et *Répartition des causes* | recouper, filtrer, prouver que le comptage a couvert une référence |
 | **PDF** | les seules lignes dont l'écart de quantité n'est pas nul | traiter — le document qu'on lit et qu'on annote |
 
 Une ligne qui tombe juste n'appelle aucune décision : à l'écran elle se fait
@@ -1382,11 +1419,54 @@ restent au-dessus, parce qu'aucun ne s'exprime comme un filtre de colonne — le
 lignes *non affectées*, celles *à valider* (l'IA propose, personne n'a tranché) et
 le *sens* de l'écart. Ce sont les trois files de travail de cet écran.
 
-Choisissez une cause dans le référentiel de site (14 causes standard). Cet écran
-est celui où l'on reprend et complète ; le premier jet se pose souvent plus tôt,
-depuis la grille **Écarts**, ouverte à l'affectation dès le comptage.
+Choisissez une cause dans le référentiel de site — les 14 causes d'origine et
+celles que vous y avez ajoutées dans **Gestion → Paramètres → Causes d'écart**, à
+n'importe quelle phase. Cet écran est celui où l'on reprend et complète ; le
+premier jet se pose souvent plus tôt, depuis la grille **Écarts**, ouverte à
+l'affectation dès le comptage.
 Le graphique de répartition affiche explicitement la **part non affectée** :
 c'est elle qui alimente le plan d'action de la campagne suivante.
+
+#### Jusqu'à trois causes par écart
+
+−412 pièces, c'est souvent un transfert non saisi *et* un rebut non déclaré. En
+choisir une pour le rapport revient à taire l'autre, et celle qu'on tait est
+celle que le plan d'action n'adressera pas. Le bouton **Détailler** d'une ligne
+(**Modifier** quand elle en porte déjà plusieurs) ouvre la fenêtre des causes :
+
+| Pour chaque cause | |
+|---|---|
+| **Cause** | obligatoire, jamais deux fois la même sur un écart |
+| **Commentaire** | ce que vous avez constaté pour *cette* cause |
+| **Part (%)** | **facultative** — on sait souvent *quelles* causes ont joué bien avant de savoir *combien* |
+
+**Ajouter une cause** en ouvre une deuxième, puis une troisième. Pas davantage :
+au-delà, la répartition ne dit plus ce qui s'est passé mais tout ce qui aurait
+pu se passer.
+
+**Les parts n'ont pas à faire 100 %.** Elles ne peuvent pas le dépasser, mais
+exiger le total obligerait à inventer un chiffre pour la part qu'on n'a pas
+encore comprise — et un pourcentage inventé se lit comme une mesure. Ce que la
+répartition en fait :
+
+| Vous saisissez | La répartition attribue |
+|---|---|
+| une cause, sans part | tout l'écart à cette cause — comme avant |
+| deux causes, sans part | la moitié à chacune |
+| 60 % et une cause sans part | 60 % à la première, les 40 % restants à la seconde |
+| 60 % et 30 % | 60 % et 30 % ; **les 10 % restants vont à « Non affecté »** : c'est la part de l'écart que personne n'explique encore, et elle doit se voir |
+
+**La première cause est la cause principale.** C'est elle que montrent les
+colonnes *Cause* et *Commentaire* des grilles et des exports, là où elles ont
+toujours été ; la colonne **Autres causes** rappelle les suivantes, et l'export
+Excel porte le tout dans **Répartition des causes** — « 3 (60 %) : transfert non
+saisi ; 7 (40 %) : rebut du 12 ». Pour changer la cause principale, changez
+l'ordre.
+
+Modifier la cause ou le commentaire **dans la grille** ne touche que la cause
+principale : les suivantes restent telles qu'elles sont. En **lot**, la fenêtre
+pose les mêmes causes sur toutes les lignes cochées ; un commentaire laissé vide
+garde celui de chaque ligne.
 
 **Le stock ERP est affiché**, à gauche du compté et du physique, et se décompose
 d'un clic comme eux. Il change la lecture de l'écart : « −40 » ne se raconte pas

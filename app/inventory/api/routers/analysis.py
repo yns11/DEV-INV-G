@@ -6,10 +6,19 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 
+from ...domain.models import CauseShare
 from ...services import AnalysisService
 from ...services.portfolio_service import portfolio_filter
 from ..deps import CampaignDep, Ctx, analysis_service
-from ..schemas import AdjustmentRowRequest, AnalysisRequest, BulkAnalysisRequest
+from ..responses import AssignableCauseResponse
+from ..schemas import (
+    AdjustmentRowRequest,
+    AnalysisRequest,
+    BulkAnalysisRequest,
+    CauseCreateRequest,
+    CauseSharePayload,
+    CauseUpdateRequest,
+)
 
 router = APIRouter(prefix="/campaigns/{campaign_id}/analysis", tags=["analyse"])
 
@@ -188,8 +197,73 @@ def compare(
 
 
 @router.get("/causes", summary="Référentiel des causes standard")
-def causes(campaign: CampaignDep, service: Service) -> list[dict[str, Any]]:
-    return [c.model_dump(mode="json") for c in service.causes()]
+def causes(
+    campaign: CampaignDep,
+    ctx: Ctx,
+    include_inactive: Annotated[bool, Query(alias="includeInactive")] = False,
+) -> list[dict[str, Any]]:
+    """Les causes qu'on peut affecter à un écart.
+
+    ``includeInactive=true`` rend aussi celles qu'on a désactivées : c'est la
+    liste de l'écran de paramétrage, pas celle qu'on propose à l'affectation.
+    """
+    from ...services.cause_service import CauseService
+
+    return [
+        c.model_dump(mode="json")
+        for c in CauseService(ctx).causes(include_inactive=include_inactive)
+    ]
+
+
+@router.post(
+    "/causes",
+    summary="Ajouter une cause au référentiel",
+    responses={200: {"model": AssignableCauseResponse}},
+)
+def create_cause(
+    campaign: CampaignDep, payload: CauseCreateRequest, ctx: Ctx
+) -> dict[str, Any]:
+    """Ouvert à **toute phase** : ajouter une cause ne change aucun chiffre.
+
+    Le référentiel est commun à toutes les campagnes ; la campagne de l'URL ne
+    sert qu'à dire qui a le droit d'écrire, et où tracer le geste.
+    """
+    from ...services.cause_service import CauseService
+
+    return CauseService(ctx).create_cause(
+        campaign,
+        code=payload.code,
+        label=payload.label,
+        family=payload.family,
+        description=payload.description,
+        display_order=payload.display_order,
+    ).model_dump(mode="json")
+
+
+@router.put(
+    "/causes/{code}",
+    summary="Modifier une cause du référentiel",
+    responses={200: {"model": AssignableCauseResponse}},
+)
+def update_cause(
+    campaign: CampaignDep, code: str, payload: CauseUpdateRequest, ctx: Ctx
+) -> dict[str, Any]:
+    """Corriger un libellé, ou désactiver une cause pour ne plus la proposer.
+
+    Une cause ne se supprime pas : des écarts la citent. Désactivée, elle reste
+    lisible partout où elle a été posée.
+    """
+    from ...services.cause_service import CauseService
+
+    return CauseService(ctx).update_cause(
+        campaign,
+        code,
+        label=payload.label,
+        family=payload.family,
+        description=payload.description,
+        display_order=payload.display_order,
+        active=payload.active,
+    ).model_dump(mode="json")
 
 
 @router.get("/cause-split", summary="Répartition des écarts par cause")
@@ -216,6 +290,7 @@ def save_analyses(
             item_numbers=payload.item_numbers,
             cause_code=payload.cause_code,
             comment=payload.comment,
+            causes=_shares(payload.causes),
         )
     }
 
@@ -235,8 +310,23 @@ def save_analysis(
         cause_code=payload.cause_code,
         comment=payload.comment,
         accepted=payload.accepted,
+        causes=_shares(payload.causes),
     )
     return analysis.model_dump(mode="json")
+
+
+def _shares(payload: list[CauseSharePayload] | None) -> list[CauseShare] | None:
+    """Les causes reçues, dans la forme du domaine.
+
+    ``None`` reste ``None`` : une liste absente et une liste vide ne veulent pas
+    dire la même chose — voir :meth:`CauseService.save`.
+    """
+    if payload is None:
+        return None
+    return [
+        CauseShare(cause_code=c.cause_code, comment=c.comment, share_pct=c.share_pct)
+        for c in payload
+    ]
 
 
 # --------------------------------------------------------------------------- #

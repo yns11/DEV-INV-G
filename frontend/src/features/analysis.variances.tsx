@@ -3,7 +3,7 @@
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api, download, downloads } from '../lib/api'
-import type { Overview, VarianceRow } from '../lib/types'
+import type { CauseShare, Overview, VarianceRow } from '../lib/types'
 import { compositeKey } from '../lib/rowKey'
 import { DASH, ITEM_TYPE_LABELS, moneyShort, qty, signClass, signedMoney, signedNum } from '../lib/format'
 import { Pareto, VarianceBars } from '../components/charts'
@@ -11,6 +11,7 @@ import { DataGrid, type Column } from '../components/DataGrid'
 import { BreakdownModal, DrillCell, type BreakdownAspect } from '../components/BreakdownModal'
 import { ExplainModal } from '../components/ExplainModal'
 import { CauseDialog } from '../components/CauseDialog'
+import { causesSummary, saveCauses } from '../lib/causeShares'
 import { TransferCard } from '../components/TransferCard'
 import { AsyncBoundary, Badge, Button, Card, EmptyState, Icons, Skeleton, useErrorToast, useToast } from '../components/ui'
 import { MINE_EMPTY, MineToggle } from '../components/MineToggle'
@@ -94,16 +95,11 @@ export function VariancesTab({
     queryFn: () => api.causes(campaignId),
   })
   const assign = useMutation({
-    mutationFn: ({ items, cause, comment }: {
+    mutationFn: ({ items, causes, comment }: {
       items: string[]
-      cause: string | null
+      causes: CauseShare[]
       comment: string
-    }) =>
-      api.saveVarianceCauses(campaignId, {
-        itemNumbers: items,
-        causeCode: cause,
-        comment,
-      }),
+    }) => saveCauses(campaignId, items, causes, comment),
     onSuccess: (result) => {
       // Tout, et pas seulement la grille : la carte de répartition des causes
       // et la vue Causes lisent les mêmes lignes, et les laisser périmées
@@ -406,7 +402,7 @@ export function VariancesTab({
             onClick={() => setAssigning([row])}
             title={
               row.causeCode
-                ? `Cause : ${row.causeCode}${row.comment ? ` — ${row.comment}` : ''}`
+                ? `Cause : ${causesSummary(row.causes, causes.data ?? [])}${row.comment ? ` — ${row.comment}` : ''}`
                 : 'Affecter une cause'
             }
             aria-label="Affecter une cause"
@@ -618,7 +614,7 @@ export function VariancesTab({
           // Pré-rempli sur une ligne, à blanc sur un lot : vingt lignes n'ont
           // pas une valeur à montrer. C'est ce qui décide aussi du sort d'un
           // commentaire vide — voir `CauseDialog`.
-          initialCause={assigning.length === 1 ? assigning[0]!.causeCode : null}
+          initialCauses={assigning.length === 1 ? (assigning[0]!.causes ?? []) : []}
           initialComment={assigning.length === 1 ? assigning[0]!.comment : ''}
           causes={causes.data ?? []}
           title={
@@ -627,10 +623,10 @@ export function VariancesTab({
               : `Cause pour ${assigning.length} écarts`
           }
           pending={assign.isPending}
-          onSubmit={(cause, comment) =>
+          onSubmit={(chosen, comment) =>
             assign.mutate({
               items: assigning.map((row) => row.itemNumber),
-              cause,
+              causes: chosen,
               comment,
             })
           }

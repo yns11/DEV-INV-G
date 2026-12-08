@@ -19,6 +19,7 @@ from typing import Any
 import pandas as pd
 
 from ..db import new_id
+from ..domain.causes import split_by_cause
 from ..domain.consolidation import ZoneCounts, resolve_zone_quantities
 from ..domain.controls import (
     check_book_stock,
@@ -294,6 +295,18 @@ class AnalysisService:
                 ),
                 "causeCode": analysis.cause_code if analysis else None,
                 "comment": analysis.comment if analysis else "",
+                # Toutes les causes de l'écart, dans l'ordre — la première est
+                # celle que `causeCode` et `comment` reflètent.
+                "causes": [
+                    {
+                        "causeCode": c.cause_code,
+                        "comment": c.comment,
+                        "sharePct": (
+                            None if c.share_pct is None else float(c.share_pct)
+                        ),
+                    }
+                    for c in (analysis.causes if analysis else [])
+                ],
                 "accepted": analysis.accepted if analysis else False,
                 "aiSuggestedCause": analysis.ai_suggested_cause if analysis else None,
                 "aiConfidence": analysis.ai_confidence if analysis else None,
@@ -1125,46 +1138,16 @@ class AnalysisService:
     def cause_split(self, campaign: Campaign) -> dict[str, Any]:
         """Variance value broken down by assigned root cause.
 
-        Unassigned variance is reported explicitly rather than hidden: "how much
-        do we still not understand?" is the question that drives the next
-        campaign's action plan.
+        Le calcul est dans :func:`inventory.domain.causes.split_by_cause` : un
+        écart qui porte plusieurs causes se répartit entre elles, et ce
+        qu'aucune ne réclame reste « non affecté ».
         """
         ctx = self.ctx
-        analyses = {a.item_number: a for a in ctx.analysis.list_analyses(campaign.id)}
-        causes = {c.code: c for c in ctx.analysis.list_causes(active_only=False)}
-        buckets: dict[str, dict[str, Any]] = {}
-        unassigned = {"code": None, "label": "Non affecté", "value": 0.0,
-                      "absValue": 0.0, "items": 0}
-
-        for line in self.variances(campaign, granularity="item"):
-            if line.variance_value == 0:
-                continue
-            analysis = analyses.get(line.item_number)
-            code = analysis.cause_code if analysis and analysis.cause_code else None
-            target = (
-                buckets.setdefault(code, {
-                    "code": code,
-                    "label": causes[code].label if code in causes else code,
-                    "family": causes[code].family if code in causes else "",
-                    "value": 0.0,
-                    "absValue": 0.0,
-                    "items": 0,
-                })
-                if code else unassigned
-            )
-            target["value"] += float(line.variance_value)
-            target["absValue"] += abs(float(line.variance_value))
-            target["items"] += 1
-
-        rows = sorted(buckets.values(), key=lambda b: -b["absValue"])
-        if unassigned["items"]:
-            rows.append(unassigned)
-        total_abs = sum(r["absValue"] for r in rows) or 1.0
-        for row in rows:
-            row["share"] = round(row["absValue"] / total_abs, 4)
-        return {"rows": rows, "unassignedShare": round(
-            unassigned["absValue"] / total_abs, 4
-        )}
+        return split_by_cause(
+            self.variances(campaign, granularity="item"),
+            analyses={a.item_number: a for a in ctx.analysis.list_analyses(campaign.id)},
+            causes={c.code: c for c in ctx.analysis.list_causes(active_only=False)},
+        )
 
 
 # --------------------------------------------------------------------------- #

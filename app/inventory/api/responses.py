@@ -49,6 +49,7 @@ from ..domain.models import Campaign
 from ..ingest.contracts import FieldType
 
 __all__ = [
+    "AssignableCauseResponse",
     "JournalsDeletedResponse",
     "SnapshotResponse",
     "SnapshotRestoredResponse",
@@ -237,6 +238,20 @@ class CampaignPage(Payload):
 
 class DeletedResponse(Payload):
     deleted: bool
+
+
+class AssignableCauseResponse(Payload):
+    """Une cause du référentiel, commun à toutes les campagnes."""
+
+    code: str
+    label: str
+    family: str
+    description: str
+    display_order: int
+    active: bool
+    #: Cause d'origine du site, par opposition à celles ajoutées depuis
+    #: l'application.
+    is_builtin: bool
 
 
 class JournalsDeletedResponse(Payload):

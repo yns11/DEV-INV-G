@@ -28,7 +28,7 @@ from decimal import Decimal
 from typing import Any
 
 from ..db import new_id
-from ..domain.bom import BomIndex
+from ..domain.bom import UNEXPLODABLE_REASONS, BomIndex, unexplodable_reason
 from ..domain.consolidation import (
     ConsolidationInput,
     ConsolidationResult,
@@ -295,6 +295,12 @@ class ConsolidationService:
         ctx = self.ctx
         items = ctx.referentials.items_by_number(campaign.id)
         bom = self._bom_index(campaign, items)
+        # Les liens bruts, pour dire **pourquoi** un assemblage ne s'éclate
+        # pas : l'index a déjà écarté ce qu'il ne lit pas, et c'est justement
+        # ce qu'il a écarté qu'il faut nommer.
+        links = ctx.referentials.list_bom_links(campaign.id)
+        excluded = {i.item_number for i in items.values() if i.excluded_from_bom}
+        reasons: dict[str, str] = {}
         zones = {z.id: z for z in ctx.sheets.list_zones(campaign.id)}
         sheets = {s.id: s for s in ctx.sheets.list_sheets(campaign.id)}
         lines_by_sheet = ctx.sheets.lines_by_sheet(campaign.id)
@@ -314,7 +320,13 @@ class ConsolidationService:
                 if bom.has_bom(line.item_number):
                     continue
                 item = items.get(line.item_number)
+                reason = reasons.setdefault(
+                    line.item_number,
+                    unexplodable_reason(line.item_number, links, excluded=excluded),
+                )
                 out.append({
+                    "reason": reason,
+                    "reasonLabel": UNEXPLODABLE_REASONS[reason],
                     "lineId": line.id,
                     "sheetId": sheet_id,
                     "passNo": str(sheet.pass_no),

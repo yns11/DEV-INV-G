@@ -150,8 +150,8 @@ function JournalsTab({
       setSelected(new Set())
       setDeleting(false)
       toast.success(
-        `${result.deleted} journal(aux) supprimé(s)`,
-        `${result.linesRemoved} ligne(s) comptée(s) supprimée(s). Les emplacements restent dans le périmètre.`,
+        `${result.deleted} journal(aux) remis en attente`,
+        `${result.linesRemoved} ligne(s) comptée(s) supprimée(s). Ces journaux sont de nouveau à compter.`,
       )
     },
     onError: (error) => showError(error, 'Suppression impossible'),
@@ -346,9 +346,9 @@ function JournalsTab({
               variant="danger"
               disabled={removeJournals.isPending}
               onClick={() => setDeleting(true)}
-              title="Supprime les journaux sélectionnés et leurs lignes comptées"
+              title="Supprime le comptage des journaux sélectionnés : ils redeviennent « en attente »"
             >
-              Supprimer
+              Supprimer le comptage
             </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
               Désélectionner
@@ -359,11 +359,11 @@ function JournalsTab({
 
       {deleting && (
         <ConfirmDelete
-          what={`${selected.size} journal(aux) de comptage`}
+          what={`le comptage de ${selected.size} journal(aux)`}
           consequences={[
             'Leurs lignes comptées, importées comme saisies à la main.',
-            'Leur part dans l’avancement et dans les écarts : ces emplacements redeviennent « non comptés ».',
-            'Les emplacements restent dans le périmètre : un nouvel import leur recrée un journal.',
+            'Leur statut : postés, forcés ou en cours, ils redeviennent « en attente ».',
+            'Les journaux eux-mêmes restent dans la liste, à compter de nouveau.',
           ]}
           pending={removeJournals.isPending}
           onConfirm={() => removeJournals.mutate([...selected])}

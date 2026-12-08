@@ -7,9 +7,11 @@ import logging
 from collections.abc import Mapping, Sequence
 from typing import Any
 
+from ..domain.causes import summarise
 from ..domain.enums import AuditAction, CountLineKind, SheetPass
 from ..domain.models import (
     Campaign,
+    CauseShare,
     CountSheetLine,
     Item,
     erp_journal_numbers,
@@ -325,6 +327,7 @@ class ReportService:
                 v["countedVarianceValue"],
                 v["finalQty"], v["causeCode"], v["comment"],
                 "oui" if v["isMaterial"] else "non",
+                causes_detail(v),
             ]
             for v in analysis.top_variances(campaign, limit=100_000)
         ]
@@ -335,7 +338,7 @@ class ReportService:
                 "Compté qté", "Écart qté", "Écart valeur €", "Ajusté qté",
                 "Physique qté", "Écart avant ajust. qté",
                 "Écart avant ajust. valeur €", "Stock après qté",
-                "Cause", "Commentaire", "Matériel",
+                "Cause", "Commentaire", "Matériel", CAUSES_COLUMN,
             ],
             variance_rows,
         )
@@ -847,8 +850,34 @@ def variance_columns(*, by_location: bool) -> list[str]:
         # le recalculer à la main dans le tableur.
         "Part backflush qté", "Part backflush valeur €",
         "Inexpliqué qté", "Inexpliqué valeur €",
-        "Au-delà des seuils", "Cause", "Commentaire",
+        "Au-delà des seuils", "Cause", "Commentaire", CAUSES_COLUMN,
     ]
+
+
+#: La colonne qui porte **toutes** les causes d'un écart.
+#:
+#: « Cause » et « Commentaire » restent celles de la cause principale, là où
+#: tous les fichiers déjà produits les ont : un classeur de la campagne
+#: précédente et celui-ci se comparent colonne à colonne. La répartition vient
+#: en plus, à la fin, plutôt que de décaler ce qui précède.
+CAUSES_COLUMN = "Répartition des causes"
+
+
+def causes_detail(row: Mapping[str, Any]) -> str:
+    """Toutes les causes d'un écart sur une ligne, parts et commentaires compris.
+
+    Remplie dès qu'il y a une cause, même seule : une colonne qui ne parlerait
+    que des écarts à plusieurs causes se filtrerait mal, et son vide se lirait
+    comme un oubli.
+    """
+    return summarise([
+        CauseShare(
+            cause_code=c["causeCode"],
+            comment=c.get("comment") or "",
+            share_pct=c.get("sharePct"),
+        )
+        for c in row.get("causes") or []
+    ])
 
 
 def variance_row(row: Mapping[str, Any], *, by_location: bool) -> list[Any]:
@@ -877,6 +906,7 @@ def variance_row(row: Mapping[str, Any], *, by_location: bool) -> list[Any]:
         row["unexplainedValue"] if measured else "",
         "oui" if row["isMaterial"] else "non",
         row.get("causeCode") or "", row.get("comment") or "",
+        causes_detail(row),
     ]
 
 

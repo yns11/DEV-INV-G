@@ -52,6 +52,7 @@ const MANAGERS = {
 vi.mock('../lib/api', () => ({
   api: {
     thresholds: () => Promise.resolve([]),
+    allCauses: () => Promise.resolve([]),
     saveThresholds: () => Promise.resolve([]),
     saveSettings: (...args: unknown[]) => saveSettings(...(args as [])),
     managers: () => Promise.resolve(MANAGERS),
@@ -81,6 +82,8 @@ function overview({
       config: { allow_formulas: allowFormulas },
     },
     permissions: { settings, thresholds, managers, zones: false },
+    // La liste des causes, sous les seuils, ne lit que le droit d'écrire.
+    access: { role: 'OWNER', canWrite: true, isOwner: true, owner: 'chef@usine.fr' },
   } as unknown as Overview
 }
 
@@ -126,6 +129,17 @@ describe('l’onglet porte plus que les seuils', () => {
     expect(text.indexOf('Accepter des formules')).toBeLessThan(
       text.indexOf('Seuils de matérialité'),
     )
+  })
+})
+
+describe('la liste des causes est dans l’onglet', () => {
+  it('sous les seuils, même quand eux sont gelés', async () => {
+    /* Contrôle de câblage : la liste existe et se teste seule, encore faut-il
+       que l'onglet la monte. Les seuils sont gelés ici — elle ne l'est pas. */
+    mount((over) => <SettingsTab campaignId="camp-1" overview={over} />, {
+      thresholds: false,
+    })
+    expect(await screen.findByText('Causes d’écart')).toBeTruthy()
   })
 })
 

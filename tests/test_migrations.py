@@ -62,6 +62,7 @@ SHIPPED = {
     "034_portefeuilles_partages": "a85e2d86e6d2",
     "035_produit_fabrique": "0ea385f80a59",
     "036_points_de_restauration": "bec3cca653c9",
+    "037_causes_multiples": "6b7ee6a0d8ed",
 }
 
 

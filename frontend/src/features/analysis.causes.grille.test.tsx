@@ -73,6 +73,13 @@ function ligne(patch: Partial<VarianceRow>): VarianceRow {
     aiConfidence: null,
     aiRationale: '',
     ...patch,
+    // Le serveur rend toujours la liste des causes ; la principale en est la
+    // première. Déduite ici pour que chaque contrôle n'ait à dire que la sienne.
+    causes: patch.causes ?? (
+      patch.causeCode
+        ? [{ causeCode: patch.causeCode, comment: patch.comment ?? '', sharePct: null }]
+        : []
+    ),
   } as unknown as VarianceRow
 }
 
@@ -179,7 +186,10 @@ describe('le commentaire se saisit ici, et rien ne l’efface', () => {
     expect(saveVarianceAnalysis).toHaveBeenCalledWith(
       'camp-1',
       'P-001',
-      expect.objectContaining({ causeCode: '1', comment: 'palette en zone B' }),
+      expect.objectContaining({
+        causes: [{ causeCode: '1', comment: 'palette en zone B', sharePct: null }],
+        comment: 'palette en zone B',
+      }),
     )
   })
 
@@ -198,7 +208,10 @@ describe('le commentaire se saisit ici, et rien ne l’efface', () => {
     expect(saveVarianceAnalysis).toHaveBeenCalledWith(
       'camp-1',
       'P-003',
-      expect.objectContaining({ causeCode: '99', comment: 'soldé' }),
+      expect.objectContaining({
+        causes: [{ causeCode: '99', comment: 'soldé', sharePct: null }],
+        comment: 'soldé',
+      }),
     )
   })
 })

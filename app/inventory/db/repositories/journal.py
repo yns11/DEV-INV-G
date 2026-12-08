@@ -215,25 +215,43 @@ class JournalRepository(_Base):
             conn=conn,
         )
 
-    def delete_journals(
+    def reset_journals(
         self, campaign_id: str, journal_ids: Sequence[str],
-        *, conn: psycopg.Connection | None = None,
+        *, actor: str, conn: psycopg.Connection | None = None,
     ) -> int:
-        """Supprimer des journaux de comptage — **de cette campagne**.
+        """Vider des journaux de comptage et les remettre **en attente**.
 
-        Leurs lignes partent avec eux, par la contrainte. Le filtre sur la
-        campagne est le même que pour :meth:`set_status`, et pour la même
-        raison : les identifiants viennent du corps de la requête, la permission
-        est vérifiée sur la campagne de l'URL.
+        Le journal reste : c'est son contenu qui part. Un emplacement est à
+        compter tant qu'il est dans le périmètre, et son journal est la ligne
+        qui le dit dans la liste — le supprimer faisait disparaître
+        l'emplacement de l'avancement, comme s'il n'y avait plus rien à y
+        compter.
+
+        Le filtre sur la campagne est le même que pour :meth:`set_status`, et
+        pour la même raison : les identifiants viennent du corps de la requête,
+        la permission est vérifiée sur la campagne de l'URL.
+
+        :returns: le nombre de journaux remis en attente.
         """
         if not journal_ids:
             return 0
-        return self._execute(
-            "DELETE FROM count_journal "
-            "WHERE campaign_id = %s AND id = ANY(%s::uuid[])",
-            (campaign_id, list(journal_ids)),
-            conn=conn,
-        )
+        owns = conn is None
+        ctx = self.db.transaction() if owns else _NullContext(conn)
+        with ctx as connection, connection.cursor() as cur:
+            cur.execute(
+                "DELETE FROM count_journal_line l USING count_journal j "
+                "WHERE j.id = l.journal_id AND j.campaign_id = %s "
+                "AND j.id = ANY(%s::uuid[])",
+                (campaign_id, list(journal_ids)),
+            )
+            cur.execute(
+                "UPDATE count_journal SET status = 'PENDING', posted_at = NULL, "
+                "updated_by = %s, updated_at = now(), "
+                "row_version = row_version + 1 "
+                "WHERE campaign_id = %s AND id = ANY(%s::uuid[])",
+                (actor, campaign_id, list(journal_ids)),
+            )
+            return cur.rowcount
 
     def delete_pass_through_journals(
         self,

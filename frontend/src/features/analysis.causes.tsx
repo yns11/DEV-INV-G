@@ -3,12 +3,13 @@
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
-import type { AssignableCause, Overview, VarianceRow } from '../lib/types'
+import type { AssignableCause, CauseShare, Overview, VarianceRow } from '../lib/types'
 import { moneyShort, qty, percent, signClass, signedMoney } from '../lib/format'
 import { CompositionBar } from '../components/charts'
 import { DataGrid, type Column } from '../components/DataGrid'
 import { BreakdownModal, DrillCell, type BreakdownAspect } from '../components/BreakdownModal'
 import { CauseDialog } from '../components/CauseDialog'
+import { causesSummary, saveCauses, withPrincipal } from '../lib/causeShares'
 import { Markdown } from '../lib/markdown'
 import {
   AsyncBoundary,
@@ -56,6 +57,15 @@ export interface CauseFilters {
 }
 
 export const NO_CAUSE_FILTER: CauseFilters = { cause: '', ai: '', sign: '' }
+
+/**
+ * Les causes d'une ligne au-delà de la principale.
+ *
+ * `causes` peut manquer : une réponse gardée en cache par le navigateur pendant
+ * une mise à jour de l'application ne la porte pas encore, et une grille qui
+ * tombe pour une colonne d'appoint ferait perdre toutes les autres.
+ */
+const others = (row: VarianceRow) => (row.causes ?? []).slice(1)
 
 /** La ligne telle que ce tableau la lit — le strict nécessaire aux filtres. */
 interface FilterableRow {
@@ -238,13 +248,17 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
    * toujours la ligne entière telle qu'elle est à l'écran.
    */
   const save = useMutation({
-    mutationFn: ({ itemNumber, causeCode, comment }: {
-      itemNumber: string
+    // Ce qui part est la liste **entière** des causes de la ligne : la nouvelle
+    // principale, puis les autres telles qu'elles étaient. Envoyer « une cause,
+    // un commentaire » pour une ligne qui en portait trois effacerait les deux
+    // autres sans rien dire — voir `withPrincipal`.
+    mutationFn: ({ row, causeCode, comment }: {
+      row: VarianceRow
       causeCode: string | null
       comment: string
     }) =>
-      api.saveVarianceAnalysis(campaignId, itemNumber, {
-        causeCode,
+      api.saveVarianceAnalysis(campaignId, row.itemNumber, {
+        causes: withPrincipal(row.causes, causeCode, comment),
         comment,
         accepted: causeCode !== null,
       }),
@@ -256,16 +270,11 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
   })
 
   const assign = useMutation({
-    mutationFn: ({ items, cause, comment }: {
+    mutationFn: ({ items, causes: chosen, comment }: {
       items: string[]
-      cause: string | null
+      causes: CauseShare[]
       comment: string
-    }) =>
-      api.saveVarianceCauses(campaignId, {
-        itemNumbers: items,
-        causeCode: cause,
-        comment,
-      }),
+    }) => saveCauses(campaignId, items, chosen, comment),
     onSuccess: (result) => {
       void queryClient.invalidateQueries()
       setAssigning(null)
@@ -377,7 +386,7 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
           disabled={!editable || save.isPending}
           onChange={(event) =>
             save.mutate({
-              itemNumber: row.itemNumber,
+              row,
               causeCode: event.target.value || null,
               comment: row.comment,
             })
@@ -392,6 +401,34 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
         </select>
       ),
       value: (row) => row.causeCode ?? '',
+    },
+    {
+      // Les causes au-delà de la principale, et la porte pour les détailler.
+      // La liste déroulante d'à côté reste le geste rapide — la plupart des
+      // écarts n'ont qu'une cause — mais elle ne sait en montrer qu'une.
+      key: 'otherCauses',
+      label: 'Autres causes',
+      width: 190,
+      render: (row) => (
+        <span className="row" style={{ gap: 'var(--space-2)' }}>
+          {others(row).length > 0 && (
+            <span className="subtle" title={causesSummary(row.causes, causeList)}>
+              {causesSummary(others(row))}
+            </span>
+          )}
+          {editable && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={() => setAssigning([row])}
+              title="Jusqu’à trois causes, chacune avec son commentaire et sa part"
+            >
+              {others(row).length > 0 ? 'Modifier' : 'Détailler'}
+            </Button>
+          )}
+        </span>
+      ),
+      value: (row) => causesSummary(others(row)),
     },
     {
       key: 'comment',
@@ -423,7 +460,7 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
             // ligne et signerait chacune au journal d'audit.
             if (comment === row.comment) return
             save.mutate({
-              itemNumber: row.itemNumber,
+              row,
               causeCode: row.causeCode ?? null,
               comment,
             })
@@ -451,7 +488,7 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
                   variant="ghost"
                   onClick={() =>
                     save.mutate({
-                      itemNumber: row.itemNumber,
+                      row,
                       causeCode: row.aiSuggestedCause,
                       comment: row.comment,
                     })
@@ -575,7 +612,7 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
       {assigning && (
         <CauseDialog
           count={assigning.length}
-          initialCause={assigning.length === 1 ? assigning[0]!.causeCode : null}
+          initialCauses={assigning.length === 1 ? (assigning[0]!.causes ?? []) : []}
           initialComment={assigning.length === 1 ? assigning[0]!.comment : ''}
           causes={causeList}
           title={
@@ -584,10 +621,10 @@ export function CausesTab({ campaignId, overview }: { campaignId: string; overvi
               : `Cause pour ${assigning.length} écarts`
           }
           pending={assign.isPending}
-          onSubmit={(cause, comment) =>
+          onSubmit={(chosen, comment) =>
             assign.mutate({
               items: assigning.map((row) => row.itemNumber),
-              cause,
+              causes: chosen,
               comment,
             })
           }

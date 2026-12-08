@@ -1,5 +1,6 @@
 /** Qui compte quoi, et à partir de quel montant un écart compte. */
 
+import { CauseReferential } from '../components/CauseReferential'
 import { useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { api } from '../lib/api'
@@ -249,6 +250,10 @@ export function SettingsTab({
         )}
       </AsyncBoundary>
     </Card>
+    {/* Sous les seuils, et ouverte quand eux sont gelés : la liste des causes
+        ne décide d'aucun chiffre, et c'est en analysant qu'on s'aperçoit qu'il
+        en manque une. */}
+    <CauseReferential campaignId={campaignId} overview={overview} />
     </div>
   )
 }

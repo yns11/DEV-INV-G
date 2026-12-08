@@ -35,14 +35,20 @@ campaigns, while phantom chains are now handled correctly.
 from __future__ import annotations
 
 from collections import defaultdict, deque
-from collections.abc import Callable, Iterable, Mapping, Sequence
+from collections.abc import Callable, Collection, Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from decimal import Decimal
 
 from .models import BomLink, WipBreakdown
 from .quantities import ZERO, quantize_qty
 
-__all__ = ["BomCycleError", "BomIndex", "ExplosionResult"]
+__all__ = [
+    "UNEXPLODABLE_REASONS",
+    "BomCycleError",
+    "BomIndex",
+    "ExplosionResult",
+    "unexplodable_reason",
+]
 
 
 class BomCycleError(ValueError):
@@ -330,3 +336,49 @@ class BomIndex:
                         )
                     )
         return result
+
+
+#: Pourquoi un assemblage ne s'éclate pas — code → phrase affichée.
+UNEXPLODABLE_REASONS: dict[str, str] = {
+    "NO_LINK":
+        "Aucune nomenclature n'est chargée pour cet article.",
+    "PARENT_EXCLUDED":
+        "L'article est lui-même « ignoré en nomenclature » : ses liens ne sont "
+        "pas lus.",
+    "ALL_RETIRED":
+        "Sa nomenclature est chargée, mais tous ses liens sont désactivés.",
+    "ALL_CHILDREN_EXCLUDED":
+        "Sa nomenclature est chargée, mais tous ses composants sont « ignorés "
+        "en nomenclature ».",
+    "NO_USABLE_LINK":
+        "Sa nomenclature est chargée, mais aucun lien n'est à la fois actif et "
+        "vers un composant qui n'est pas « ignoré en nomenclature ».",
+}
+
+
+def unexplodable_reason(
+    item: str, links: Iterable[BomLink], *, excluded: Collection[str] = ()
+) -> str:
+    """Pourquoi *item* ne peut pas être éclaté. Rend un code de
+    :data:`UNEXPLODABLE_REASONS`.
+
+    « Sans nomenclature » recouvrait quatre situations, et une seule se corrige
+    en chargeant un fichier. Charger la structure qui manque et retrouver le
+    même avertissement — parce que le lien est arrivé désactivé, ou que son
+    seul composant est ignoré — laissait croire que le chargement n'avait rien
+    fait. Chacune appelle un geste différent, donc chacune porte son nom.
+
+    Lit les liens **bruts**, pas l'index : l'index a déjà écarté ce qu'il ne
+    lit pas, et c'est précisément ce qu'il a écarté qu'on veut nommer.
+    """
+    own = [link for link in links if link.parent_item == item]
+    if not own:
+        return "NO_LINK"
+    if item in excluded:
+        return "PARENT_EXCLUDED"
+    active = [link for link in own if link.active]
+    if not active:
+        return "ALL_RETIRED"
+    if all(link.child_item in excluded for link in active):
+        return "ALL_CHILDREN_EXCLUDED"
+    return "NO_USABLE_LINK"

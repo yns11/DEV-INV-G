@@ -366,9 +366,45 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Référentiel des causes standard */
+        /**
+         * Référentiel des causes standard
+         * @description Les causes qu'on peut affecter à un écart.
+         *
+         *     ``includeInactive=true`` rend aussi celles qu'on a désactivées : c'est la
+         *     liste de l'écran de paramétrage, pas celle qu'on propose à l'affectation.
+         */
         get: operations["causes_api_campaigns__campaign_id__analysis_causes_get"];
         put?: never;
+        /**
+         * Ajouter une cause au référentiel
+         * @description Ouvert à **toute phase** : ajouter une cause ne change aucun chiffre.
+         *
+         *     Le référentiel est commun à toutes les campagnes ; la campagne de l'URL ne
+         *     sert qu'à dire qui a le droit d'écrire, et où tracer le geste.
+         */
+        post: operations["create_cause_api_campaigns__campaign_id__analysis_causes_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/campaigns/{campaign_id}/analysis/causes/{code}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Modifier une cause du référentiel
+         * @description Corriger un libellé, ou désactiver une cause pour ne plus la proposer.
+         *
+         *     Une cause ne se supprime pas : des écarts la citent. Désactivée, elle reste
+         *     lisible partout où elle a été posée.
+         */
+        put: operations["update_cause_api_campaigns__campaign_id__analysis_causes__code__put"];
         post?: never;
         delete?: never;
         options?: never;
@@ -863,10 +899,11 @@ export interface paths {
         put?: never;
         /**
          * Supprimer des journaux de comptage
-         * @description Supprime les journaux sélectionnés et leurs lignes comptées.
+         * @description Supprime le comptage des journaux sélectionnés.
          *
-         *     L'emplacement reste dans le périmètre, sans journal : un nouvel import lui
-         *     en recrée un. Un journal scellé est refusé.
+         *     Leurs lignes comptées partent et ils redeviennent « en attente » : le
+         *     journal reste dans la liste, à compter de nouveau. Un journal scellé est
+         *     refusé.
          */
         post: operations["delete_journals_api_campaigns__campaign_id__counting_journals_delete_post"];
         delete?: never;
@@ -1545,10 +1582,12 @@ export interface paths {
          * Lignes WIP sans nomenclature
          * @description WIP lines whose assembly has no bill of materials.
          *
-         *     They block the consolidation on purpose: exploding an assembly with no
-         *     structure would silently destroy the counted quantity. Since the BOM
-         *     referential is frozen during counting, the remedy is to reclassify the line
-         *     as *WIP assemblé* — which is what ``POST /reclassify-wip`` does.
+         *     They no longer block the consolidation: their quantity is left out of
+         *     the journal and reported. Each row says **why** the assembly cannot be
+         *     exploded — no recipe loaded, every link retired, every component ignored —
+         *     because each case calls for a different fix. Two remedies: load or repair
+         *     the recipe (the BOM stays editable during counting), or reclassify the
+         *     line as *WIP assemblé* with ``POST /reclassify-wip``.
          */
         get: operations["wip_without_bom_api_campaigns__campaign_id__generic_wip_without_bom_get"];
         put?: never;
@@ -3311,6 +3350,8 @@ export interface components {
             accepted: boolean;
             /** Causecode */
             causeCode?: string | null;
+            /** Causes */
+            causes?: components["schemas"]["CauseSharePayload"][] | null;
             /**
              * Comment
              * @default
@@ -3328,6 +3369,28 @@ export interface components {
             comment: string;
             /** Qty */
             qty: number | string;
+        };
+        /**
+         * AssignableCauseResponse
+         * @description Une cause du référentiel, commun à toutes les campagnes.
+         */
+        AssignableCauseResponse: {
+            /** Active */
+            active: boolean;
+            /** Code */
+            code: string;
+            /** Description */
+            description: string;
+            /** Display Order */
+            display_order: number;
+            /** Family */
+            family: string;
+            /** Is Builtin */
+            is_builtin: boolean;
+            /** Label */
+            label: string;
+        } & {
+            [key: string]: unknown;
         };
         /** Body_ask_with_files_api_campaigns__campaign_id__assistant_ask_with_files_post */
         Body_ask_with_files_api_campaigns__campaign_id__assistant_ask_with_files_post: {
@@ -3455,6 +3518,8 @@ export interface components {
         BulkAnalysisRequest: {
             /** Causecode */
             causeCode?: string | null;
+            /** Causes */
+            causes?: components["schemas"]["CauseSharePayload"][] | null;
             /**
              * Comment
              * @default
@@ -3746,6 +3811,59 @@ export interface components {
          * @enum {string}
          */
         CampaignStatus: "PREPARATION" | "COUNTING" | "ANALYSIS" | "CLOSED";
+        /**
+         * CauseCreateRequest
+         * @description Une cause à ajouter au référentiel.
+         */
+        CauseCreateRequest: {
+            /** Code */
+            code: string;
+            /**
+             * Description
+             * @default
+             */
+            description: string;
+            /** Displayorder */
+            displayOrder?: number | null;
+            /**
+             * Family
+             * @default
+             */
+            family: string;
+            /** Label */
+            label: string;
+        };
+        /**
+         * CauseSharePayload
+         * @description Une des causes d'un écart : laquelle, ce qu'on en dit, et sa part.
+         */
+        CauseSharePayload: {
+            /** Causecode */
+            causeCode: string;
+            /**
+             * Comment
+             * @default
+             */
+            comment: string;
+            /** Sharepct */
+            sharePct?: number | string | null;
+        };
+        /**
+         * CauseUpdateRequest
+         * @description Ce qui change sur une cause. Ce qui est absent ne change pas.
+         */
+        CauseUpdateRequest: {
+            /** Active */
+            active?: boolean | null;
+            /** Description */
+            description?: string | null;
+            /** Displayorder */
+            displayOrder?: number | null;
+            /** Family */
+            family?: string | null;
+            /** Label */
+            label?: string | null;
+        };
         /**
          * ChecklistState
          * @description Les trois tons de la liste, dans l'ordre où on les lit.
@@ -5894,7 +6012,9 @@ export interface operations {
     };
     causes_api_campaigns__campaign_id__analysis_causes_get: {
         parameters: {
-            query?: never;
+            query?: {
+                includeInactive?: boolean;
+            };
             header?: {
                 "x-forwarded-email"?: string | null;
                 "x-forwarded-preferred-username"?: string | null;
@@ -5914,6 +6034,85 @@ export interface operations {
                 };
                 content: {
                     "application/json": Record<string, never>[];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    create_cause_api_campaigns__campaign_id__analysis_causes_post: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CauseCreateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignableCauseResponse"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_cause_api_campaigns__campaign_id__analysis_causes__code__put: {
+        parameters: {
+            query?: never;
+            header?: {
+                "x-forwarded-email"?: string | null;
+                "x-forwarded-preferred-username"?: string | null;
+                "x-forwarded-user"?: string | null;
+            };
+            path: {
+                code: string;
+                campaign_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["CauseUpdateRequest"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AssignableCauseResponse"];
                 };
             };
             /** @description Validation Error */

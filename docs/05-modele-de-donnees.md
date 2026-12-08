@@ -87,6 +87,7 @@ campaign ─┬─ threshold                    (seuils par type d'article)
           │
           ├─ adjustment_line              (mouvements post-comptage)
           ├─ variance_analysis            (cause humaine + proposition IA, séparées)
+          │    └─ variance_cause          (jusqu'à 3 causes par écart : rang, commentaire, part)
           │
           ├─ campaign_backflush           (écart backflush figé sur une période)
           │
@@ -374,7 +375,8 @@ Alimenté par `jobs/publish_campaign_to_delta.py`, partitionné par
 | `count_result` | Comptages retenus, importé et manuel côte à côte |
 | `wip_breakdown` | Traçabilité de l'éclatement du WIP |
 | `adjustment` | Mouvements post-comptage |
-| `variance_analysis` | Cause humaine **nommée** + proposition IA nommée |
+| `variance_analysis` | Cause humaine **nommée** (la principale) + proposition IA nommée |
+| `variance_cause` | **Toutes** les causes d'un écart — une ligne par cause, trois au plus : rang, libellé, commentaire, part en % |
 | `assignable_cause` | Référentiel de site des causes — hors campagne, réécrit à chaque publication |
 | `audit_event` | Journal d'audit archivé |
 
@@ -407,6 +409,29 @@ erreur, `ADD COLUMNS` n'admettant pas d'`IF NOT EXISTS` dans Databricks SQL.
 Sans eux, un catalogue existant aurait gardé l'ancienne forme et la publication y
 aurait écrit des libellés absents sans rien signaler : le job aligne sur le
 schéma de la table et comble par NULL ce qu'elle n'a pas.
+
+#### Plusieurs causes par écart
+
+Un écart porte jusqu'à **trois** causes, chacune avec son commentaire et, quand
+on a su la chiffrer, sa part. Elles sont dans `variance_cause`, une ligne par
+cause : `position` (1 = principale), `cause_code`, `cause_label`, `cause_family`,
+`comment`, `share_pct`.
+
+`variance_analysis` n'a pas bougé : elle garde la cause **principale** dans ses
+colonnes de toujours et reste à une ligne par (campagne, article). C'est ce qui
+laisse `v_variance` telle quelle — y déplier les causes aurait démultiplié chaque
+écart qui en porte plusieurs, et faussé toutes les sommes faites sur la vue.
+« Quelle valeur d'écart la cause 7 explique-t-elle » se lit donc en joignant
+`v_variance` à `variance_cause` sur `(campaign_id, item_number)` et en pondérant
+par la part.
+
+`share_pct` est **vide** quand la part n'a pas été chiffrée. L'écran, pour sa
+répartition, partage alors à parts égales ce que les causes chiffrées laissent ;
+l'archive, elle, garde ce qui a été **saisi**, pas ce qui en a été déduit.
+
+La table est nouvelle : un catalogue déjà déployé la reçoit en rejouant
+`scripts/apply_unity_catalog.py`. Tant que ce n'est pas fait, la publication
+s'arrête **avant d'écrire quoi que ce soit**, en nommant la table manquante.
 
 ### Vues
 

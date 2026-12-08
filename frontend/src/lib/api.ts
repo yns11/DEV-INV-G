@@ -22,6 +22,7 @@ import type {
   Analytics,
   Arbitration,
   AssignableCause,
+  CauseShare,
   AuditEvent,
   BackflushView,
   Campaign,
@@ -632,7 +633,7 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ journalIds, status }),
     }),
-  /** Supprime des journaux de comptage et leurs lignes ; l'emplacement reste. */
+  /** Vide des journaux de comptage et les remet « en attente ». */
   deleteJournals: (id: string, journalIds: string[]) =>
     request<{ deleted: number; linesRemoved: number }>(
       `/campaigns/${id}/counting/journals/delete`,
@@ -931,6 +932,31 @@ export const api = {
       `/campaigns/${id}/analysis/compare${qs({ otherCampaignId })}`,
     ),
   causes: (id: string) => request<AssignableCause[]>(`/campaigns/${id}/analysis/causes`),
+  /** Tout le référentiel, causes désactivées comprises — pour le paramétrage. */
+  allCauses: (id: string) =>
+    request<AssignableCause[]>(`/campaigns/${id}/analysis/causes?includeInactive=true`),
+  /** Ajouter une cause au référentiel. Ouvert à toute phase. */
+  createCause: (id: string, body: {
+    code: string
+    label: string
+    family?: string
+    description?: string
+  }) =>
+    request<AssignableCause>(`/campaigns/${id}/analysis/causes`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  /** Corriger une cause, ou la désactiver. Seul ce qui est donné change. */
+  updateCause: (id: string, code: string, body: {
+    label?: string
+    family?: string
+    description?: string
+    active?: boolean
+  }) =>
+    request<AssignableCause>(
+      `/campaigns/${id}/analysis/causes/${encodeURIComponent(code)}`,
+      { method: 'PUT', body: JSON.stringify(body) },
+    ),
   /**
    * La même cause sur un lot de lignes, en un appel.
    *
@@ -940,7 +966,9 @@ export const api = {
    */
   saveVarianceCauses: (id: string, body: {
     itemNumbers: string[]
-    causeCode: string | null
+    /** Jusqu'à trois causes, posées sur chaque ligne du lot. */
+    causes: CauseShare[]
+    /** Le commentaire de l'écart quand aucune cause n'est retenue. */
     comment: string
   }) =>
     request<{ updated: number }>(`/campaigns/${id}/analysis/variances/causes`, {
@@ -949,7 +977,9 @@ export const api = {
     }),
   causeSplit: (id: string) => request<CauseSplit>(`/campaigns/${id}/analysis/cause-split`),
   saveVarianceAnalysis: (id: string, itemNumber: string, body: {
-    causeCode: string | null
+    /** Toutes les causes de l'écart : ce qui part remplace ce qui était. */
+    causes: CauseShare[]
+    /** Le commentaire de l'écart quand aucune cause n'est retenue. */
     comment: string
     accepted: boolean
   }) =>

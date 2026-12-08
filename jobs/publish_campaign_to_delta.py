@@ -225,6 +225,36 @@ QUERIES: dict[str, str] = {
         LEFT JOIN inventory.assignable_cause s ON s.code = a.ai_suggested_cause
         WHERE a.campaign_id = %(campaign_id)s
     """,
+    # Toutes les causes d'un écart, une ligne par cause.
+    #
+    # `variance_analysis` garde la cause **principale** — la première — dans ses
+    # colonnes de toujours, et les vues qui s'appuient dessus continuent de
+    # rendre une ligne par article. Mais un écart en porte jusqu'à trois, chacune
+    # avec son commentaire et, quand on a su la chiffrer, sa part : c'est ici
+    # qu'elles sont toutes.
+    #
+    # Une table à part plutôt que des colonnes `cause_2`, `cause_3` : « quelle
+    # valeur d'écart la cause 7 explique-t-elle sur trois campagnes » est une
+    # agrégation sur des lignes, pas une union de trois colonnes.
+    #
+    # `share_pct` est vide quand la part n'a pas été chiffrée — et non remplie
+    # par le partage à parts égales que l'écran applique pour sa répartition :
+    # l'archive garde ce qui a été **saisi**, pas ce qui en a été déduit.
+    #
+    # Le libellé est recopié pour la même raison que sur `variance_analysis` :
+    # le référentiel est de site et peut être reformulé après la clôture.
+    "variance_cause": """
+        SELECT v.campaign_id::text, v.item_number, v.position,
+               v.cause_code,
+               c.label  AS cause_label,
+               c.family AS cause_family,
+               v.comment, v.share_pct,
+               v.updated_by, v.updated_at
+        FROM inventory.variance_cause v
+        LEFT JOIN inventory.assignable_cause c ON c.code = v.cause_code
+        WHERE v.campaign_id = %(campaign_id)s
+        ORDER BY v.item_number, v.position
+    """,
     "audit_event": """
         SELECT campaign_id::text, id::text AS event_id, at, actor, action,
                entity_type, entity_id, summary

@@ -221,8 +221,12 @@ export interface VarianceRow {
   countedOnly: boolean
   bookOnly: boolean
   isMaterial: boolean
+  /** La cause **principale** — la première de `causes`. */
   causeCode: string | null
+  /** Le commentaire de la cause principale, ou celui de l'écart s'il n'en a pas. */
   comment: string
+  /** Toutes les causes de l'écart, dans l'ordre, jusqu'à trois. */
+  causes: CauseShare[]
   accepted: boolean
   aiSuggestedCause: string | null
   aiConfidence: number | null
@@ -658,6 +662,13 @@ export interface WipWithoutBom {
   qty: number
   unit: string
   knownItem: boolean
+  /**
+   * Pourquoi l'assemblage ne s'éclate pas : aucune nomenclature chargée, liens
+   * tous désactivés, composants tous ignorés… Chaque cas appelle un geste
+   * différent.
+   */
+  reason: string
+  reasonLabel: string
 }
 
 export interface FieldSpec {
@@ -730,6 +741,20 @@ export interface AssignableCause {
   description: string
   display_order: number
   active: boolean
+  /** Cause d'origine du site, par opposition à celles ajoutées depuis l'application. */
+  is_builtin: boolean
+}
+
+/**
+ * Une des causes d'un écart : laquelle, ce qu'on en dit, et sa part.
+ *
+ * Un écart en porte jusqu'à trois. `sharePct` est en pour cent, et `null` quand
+ * la part n'a pas été chiffrée — ce qui n'est pas « zéro ».
+ */
+export interface CauseShare {
+  causeCode: string
+  comment: string
+  sharePct: number | null
 }
 
 export interface CauseSplit {

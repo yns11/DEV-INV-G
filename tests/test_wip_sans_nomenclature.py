@@ -368,3 +368,177 @@ class TestReclasserFaitEntrerLaQuantiteAuJournal:
             "P-1": Decimal("22"), "SF-NU": Decimal("6"), "SF-EXC": Decimal("5"),
         }
         assert site.service.wip_without_bom(site.campagne) == []
+
+
+# --------------------------------------------------------------------------- #
+# Pourquoi un assemblage ne s'éclate pas, et ce qui se passe quand on corrige
+# --------------------------------------------------------------------------- #
+
+
+class TestPourquoiIlNeSEclatePas:
+    """« Sans nomenclature » recouvrait quatre situations.
+
+    Une seule se corrige en chargeant un fichier. Charger la structure qui
+    manque et retrouver le même avertissement — parce que le lien est arrivé
+    désactivé, ou que son seul composant est ignoré — laissait croire que le
+    chargement n'avait rien fait.
+    """
+
+    @staticmethod
+    def _lien(parent: str, enfant: str, *, actif: bool = True) -> BomLink:
+        return BomLink(
+            campaign_id="c", parent_item=parent, child_item=enfant, qty_per="1",
+            active=actif,
+        )
+
+    def test_aucun_lien(self):
+        from inventory.domain.bom import unexplodable_reason
+
+        assert unexplodable_reason("SF-NU", [self._lien("AUTRE", "VIS")]) == "NO_LINK"
+
+    def test_tous_les_liens_desactives(self):
+        from inventory.domain.bom import unexplodable_reason
+
+        liens = [self._lien("SF-NU", "VIS", actif=False)]
+        assert unexplodable_reason("SF-NU", liens) == "ALL_RETIRED"
+
+    def test_tous_les_composants_ignores(self):
+        from inventory.domain.bom import unexplodable_reason
+
+        liens = [self._lien("SF-NU", "VIS"), self._lien("SF-NU", "COLLE")]
+        assert unexplodable_reason(
+            "SF-NU", liens, excluded={"VIS", "COLLE"}
+        ) == "ALL_CHILDREN_EXCLUDED"
+
+    def test_l_article_lui_meme_ignore(self):
+        from inventory.domain.bom import unexplodable_reason
+
+        liens = [self._lien("SF-NU", "VIS")]
+        assert unexplodable_reason(
+            "SF-NU", liens, excluded={"SF-NU"}
+        ) == "PARENT_EXCLUDED"
+
+    def test_un_lien_actif_vers_un_composant_ignore_et_un_lien_retire(self):
+        """Le seul lien actif mène à un composant ignoré ; l'autre est retiré."""
+        from inventory.domain.bom import unexplodable_reason
+
+        liens = [self._lien("SF-NU", "VIS"), self._lien("SF-NU", "COLLE", actif=False)]
+        assert unexplodable_reason(
+            "SF-NU", liens, excluded={"VIS"}
+        ) == "ALL_CHILDREN_EXCLUDED"
+
+    def test_chaque_raison_a_sa_phrase(self):
+        from inventory.domain.bom import UNEXPLODABLE_REASONS
+
+        assert set(UNEXPLODABLE_REASONS) == {
+            "NO_LINK", "PARENT_EXCLUDED", "ALL_RETIRED", "ALL_CHILDREN_EXCLUDED",
+            "NO_USABLE_LINK",
+        }
+        assert all(phrase.strip() for phrase in UNEXPLODABLE_REASONS.values())
+
+    def test_la_raison_et_l_index_sont_d_accord(self):
+        """Ce que la raison déclare inéclatable, l'index ne l'éclate pas — et
+        ce que l'index éclate n'a pas de raison de ne pas l'être."""
+        liens = [
+            self._lien("A", "VIS"),
+            self._lien("B", "VIS", actif=False),
+            self._lien("C", "COLLE"),
+        ]
+        index = BomIndex(liens, excluded_children={"COLLE"})
+        assert index.has_bom("A")
+        assert not index.has_bom("B") and not index.has_bom("C")
+
+
+@pytest.mark.postgres
+class TestLaListeDitPourquoi:
+    def test_chaque_ligne_porte_sa_raison(self, site):
+        raisons = {
+            l["itemNumber"]: l["reason"]
+            for l in site.service.wip_without_bom(site.campagne)
+        }
+        assert raisons == {"SF-NU": "NO_LINK", "SF-EXC": "ALL_CHILDREN_EXCLUDED"}
+
+    def test_et_la_phrase_qui_va_avec(self, site):
+        for ligne in site.service.wip_without_bom(site.campagne):
+            assert ligne["reasonLabel"].strip()
+        phrases = {
+            l["itemNumber"]: l["reasonLabel"]
+            for l in site.service.wip_without_bom(site.campagne)
+        }
+        assert "Aucune nomenclature" in phrases["SF-NU"]
+        assert "ignorés" in phrases["SF-EXC"]
+
+
+NOMENCLATURE_MANQUANTE_CSV = """\
+Assemblage (parent);Désignation assemblage;Composant (enfant);Quantité par assemblage;Unité;Statut
+SF-NU;Sous-ensemble sans structure;P-1;3;PCE;Actif
+"""
+NOMENCLATURE_DESACTIVEE_CSV = """\
+Assemblage (parent);Désignation assemblage;Composant (enfant);Quantité par assemblage;Unité;Statut
+SF-NU;Sous-ensemble sans structure;P-1;3;PCE;Inactif
+"""
+
+
+@pytest.mark.postgres
+class TestChargerLaNomenclatureManquanteEnComptage:
+    """Le geste demandé : la structure manquait, on la charge pendant le
+    comptage, et l'assemblage s'éclate dans le journal consolidé."""
+
+    def _charger(self, site, texte: str) -> None:
+        from inventory.services.import_service import ImportService
+
+        imports = ImportService(site.ctx)
+        imports.batches.archive = lambda *a, **k: None
+        rapport = imports.import_boms(
+            site.campagne, mode="file", payload=texte.encode("utf-8"),
+            filename="nomenclature.csv",
+        )
+        assert not rapport.errors, rapport.errors[:3]
+
+    def test_l_import_est_accepte_en_phase_de_comptage(self, site):
+        from inventory.domain.enums import CampaignStatus
+
+        assert site.campagne.status is CampaignStatus.COUNTING
+        self._charger(site, NOMENCLATURE_MANQUANTE_CSV)
+
+    def test_l_avertissement_disparait_pour_cet_assemblage(self, site):
+        self._charger(site, NOMENCLATURE_MANQUANTE_CSV)
+
+        restants = {l["itemNumber"] for l in site.service.wip_without_bom(site.campagne)}
+        assert "SF-NU" not in restants
+        result = site.service.consolidate(site.campagne, preview=True)
+        assert "SF-NU" not in {f.item_number for f in _constats(result)}
+
+    def test_il_s_eclate_dans_le_journal_consolide(self, site):
+        """6 SF-NU comptés, 3 vis chacun : 18 vis de plus au journal."""
+        self._charger(site, NOMENCLATURE_MANQUANTE_CSV)
+        site.service.consolidate_and_save(site.campagne)
+
+        # 10 en bord de ligne + 3 stators × 4 vis + 6 sous-ensembles × 3 vis.
+        assert site.journal() == {"P-1": Decimal("40")}
+
+    def test_la_decomposition_le_montre(self, site):
+        self._charger(site, NOMENCLATURE_MANQUANTE_CSV)
+        result = site.service.consolidate(site.campagne, preview=True)
+        eclates = {
+            (b.parent_item, b.child_item): b.child_qty for b in result.breakdown
+        }
+        assert eclates[("SF-NU", "P-1")] == Decimal("18")
+
+    def test_les_autres_assemblages_restent_signales(self, site):
+        """Charger une nomenclature n'efface pas l'avertissement des autres."""
+        self._charger(site, NOMENCLATURE_MANQUANTE_CSV)
+        restants = {l["itemNumber"] for l in site.service.wip_without_bom(site.campagne)}
+        assert restants == {"SF-EXC"}
+
+    def test_une_nomenclature_chargee_desactivee_ne_change_rien(self, site):
+        """Le cas qui déroute : le fichier est passé, l'avertissement reste.
+
+        La raison, elle, a changé — et c'est elle qui dit quoi faire.
+        """
+        self._charger(site, NOMENCLATURE_DESACTIVEE_CSV)
+        raisons = {
+            l["itemNumber"]: l["reason"]
+            for l in site.service.wip_without_bom(site.campagne)
+        }
+        assert raisons["SF-NU"] == "ALL_RETIRED"

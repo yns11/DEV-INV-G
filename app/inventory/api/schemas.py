@@ -617,11 +617,44 @@ class ReclassifyRequest(ApiModel):
 # Analysis
 # --------------------------------------------------------------------------- #
 
+class CauseSharePayload(ApiModel):
+    """Une des causes d'un écart : laquelle, ce qu'on en dit, et sa part."""
+
+    cause_code: str = Field(alias="causeCode", min_length=1, max_length=12)
+    comment: str = Field(default="", max_length=2000)
+    #: En pour cent. Absente quand la part n'a pas été chiffrée.
+    share_pct: Decimal | None = Field(default=None, alias="sharePct", gt=0, le=100)
+
+
 class AnalysisRequest(ApiModel):
     item_number: str = Field(alias="itemNumber")
     cause_code: str | None = Field(default=None, alias="causeCode")
     comment: str = ""
     accepted: bool = False
+    #: Jusqu'à trois causes. Quand la liste est donnée, elle décide — vide,
+    #: elle veut dire « plus aucune cause ». Absente, ``causeCode`` et
+    #: ``comment`` valent pour une cause unique, comme avant.
+    causes: list[CauseSharePayload] | None = Field(default=None, max_length=3)
+
+
+class CauseCreateRequest(ApiModel):
+    """Une cause à ajouter au référentiel."""
+
+    code: str = Field(min_length=1, max_length=12)
+    label: str = Field(min_length=1, max_length=120)
+    family: str = Field(default="", max_length=120)
+    description: str = Field(default="", max_length=500)
+    display_order: int | None = Field(default=None, alias="displayOrder", ge=0, le=9999)
+
+
+class CauseUpdateRequest(ApiModel):
+    """Ce qui change sur une cause. Ce qui est absent ne change pas."""
+
+    label: str | None = Field(default=None, min_length=1, max_length=120)
+    family: str | None = Field(default=None, max_length=120)
+    description: str | None = Field(default=None, max_length=500)
+    display_order: int | None = Field(default=None, alias="displayOrder", ge=0, le=9999)
+    active: bool | None = None
 
 
 class BulkAnalysisRequest(ApiModel):
@@ -635,6 +668,9 @@ class BulkAnalysisRequest(ApiModel):
     item_numbers: list[str] = Field(alias="itemNumbers", min_length=1, max_length=2000)
     cause_code: str | None = Field(default=None, alias="causeCode")
     comment: str = ""
+    #: Jusqu'à trois causes, posées sur chaque ligne du lot. Mêmes règles que
+    #: pour une ligne — voir :class:`AnalysisRequest`.
+    causes: list[CauseSharePayload] | None = Field(default=None, max_length=3)
 
 
 class AdjustmentRowRequest(ApiModel):

@@ -296,6 +296,29 @@ ALTER TABLE variance_analysis
 ALTER TABLE variance_analysis
     ADD COLUMNS (ai_suggested_cause_label STRING COMMENT 'Libellé de la proposition IA');
 
+-- Toutes les causes d'un écart : une ligne par cause, trois au plus par article.
+--
+-- `variance_analysis` ci-dessus garde la cause principale — la première — et
+-- reste à une ligne par (campagne, article), ce dont `v_variance` dépend
+-- pour ne pas démultiplier les écarts. La répartition complète est ici.
+CREATE TABLE IF NOT EXISTS variance_cause (
+    campaign_id   STRING NOT NULL,
+    campaign_code STRING NOT NULL,
+    item_number   STRING NOT NULL,
+    position      INT    NOT NULL COMMENT 'Rang de la cause sur l''écart : 1 = principale, 3 au plus',
+    cause_code    STRING NOT NULL COMMENT 'Code du référentiel de site',
+    cause_label   STRING COMMENT 'Libellé de la cause, tel qu''il était à la publication',
+    cause_family  STRING COMMENT 'Famille de la cause',
+    comment       STRING COMMENT 'Ce que l''analyste a constaté pour cette cause',
+    share_pct     DECIMAL(5,2) COMMENT 'Part de l''écart attribuée à cette cause, en %. Vide = non chiffrée',
+    updated_by    STRING,
+    updated_at    TIMESTAMP,
+    published_at  TIMESTAMP NOT NULL
+)
+USING DELTA
+PARTITIONED BY (campaign_id)
+COMMENT 'Causes retenues pour chaque écart : jusqu''à trois par article, avec commentaire et part optionnelle.';
+
 -- --------------------------------------------------------------------------
 -- Site referential: the standard root causes, by name
 -- --------------------------------------------------------------------------

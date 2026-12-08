@@ -384,10 +384,16 @@ class TestLAllerEtLeRetourDoiventCoincider:
     ligne oubliée, correction faite dans l'ERP et pas ici : il constate que les
     deux chiffres diffèrent et les nomme. C'est ce qui le rend utile — les
     causes, on ne les connaît qu'après.
+
+    Depuis, la **consolidation** cède devant l'import : ce qui revient de l'ERP
+    la remplace, et c'est un autre constat qui le dit — voir
+    ``test_import_prime_sur_consolidation``. Ce que cette classe tient est le
+    cas qui n'a pas changé : une valeur **saisie** dans l'application, qu'aucun
+    import n'écrase.
     """
 
     def _avec_une_valeur_calculee(self, service, campaign, qty):
-        """Poser une valeur que l'application tient pour sienne."""
+        """Poser une valeur que l'application tient pour sienne : une saisie."""
         from inventory.db import new_id
         from inventory.domain.enums import DataSource
         from inventory.domain.models import CountJournalLine, LocationKey
@@ -402,7 +408,7 @@ class TestLAllerEtLeRetourDoiventCoincider:
             [CountJournalLine(
                 id=new_id(), journal_id=journal.id, campaign_id=campaign.id,
                 item_number="MASS-1", qty_manual=qty, unit="PCE",
-                source=DataSource.CONSOLIDATION,
+                source=DataSource.MANUAL,
             )],
             actor="test",
         )
@@ -485,7 +491,7 @@ class TestLAllerEtLeRetourDoiventCoincider:
             [CountJournalLine(
                 id=new_id(), journal_id=journal.id, campaign_id=campaign.id,
                 item_number=article, qty_manual=Decimal("10.5"), unit="PCE",
-                source=DataSource.CONSOLIDATION,
+                source=DataSource.MANUAL,
             ) for article in articles],
             actor="test",
         )

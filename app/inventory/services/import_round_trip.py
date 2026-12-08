@@ -29,17 +29,39 @@ Il ne **corrige rien** non plus. La valeur de l'application prime et reste en
 place ; c'est à l'exploitant de décider si c'est le retour ou l'aller qui a
 tort. Écraser l'une par l'autre déciderait à sa place, et se tromperait la
 moitié du temps.
+
+Sauf pour la consolidation GENERIQUE
+------------------------------------
+Là, la décision a été prise, et dans l'autre sens : **ce qui revient de l'ERP
+prime sur ce que la consolidation avait calculé**. Le journal a été posté
+là-bas, corrigé là-bas s'il le fallait, et c'est lui qui ajuste le stock. Les
+lignes de consolidation cèdent donc la place à l'import — voir
+``JournalRepository.replace_imported_lines``.
+
+Le constat reste fait, parce qu'il reste utile : savoir que 64 quantités sont
+revenues arrondies se lit le jour même ou jamais. Seule sa conclusion change —
+« la quantité importée s'applique » — et un second constat nomme ce qui a
+disparu : un article que la consolidation comptait et que le fichier ne
+rapporte pas n'est plus compté.
 """
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from decimal import Decimal
 
+from ..domain.enums import DataSource
 from ..domain.models import CountJournalLine
 from ..ingest import RowError
 
-__all__ = ["ROUND_TRIP_REPORTED", "round_trip_findings"]
+__all__ = [
+    "ROUND_TRIP_REPORTED",
+    "consolidation_findings",
+    "held_values",
+    "round_trip_findings",
+]
+
+Held = dict[tuple[str, str], Decimal]
 
 #: Combien de divergences sont **nommées** dans le rapport d'un lot.
 #:
@@ -88,3 +110,106 @@ def round_trip_findings(
         for line, calculee in divergences[:reported]
     ]
     return findings, len(divergences)
+
+
+def _plain(qty: Decimal | None) -> str:
+    """Une quantité telle qu'on la lit : « 12 », pas « 12.000000 » ni « 1E+2 »."""
+    return "" if qty is None else f"{qty.normalize():f}"
+
+
+def held_values(
+    lines_by_journal: Mapping[str, Sequence[CountJournalLine]],
+    *,
+    enforced: Collection[str],
+) -> tuple[Held, Held]:
+    """Ce que l'application tient avant un rechargement, en deux lots.
+
+    :returns: ``(conservées, consolidées)`` par (journal, article).
+
+        * *conservées* — les valeurs qu'un import ne remplace pas : une
+          correction saisie. C'est le terme de comparaison de
+          :func:`round_trip_findings`.
+        * *consolidées* — celles que la consolidation GENERIQUE a écrites, et
+          qui cèdent devant l'import : voir :func:`consolidation_findings`.
+
+    Les lignes qu'un **forçage au stock ERP** a écrites ne sont dans aucun des
+    deux : ce n'est pas un chiffre que l'application a calculé, c'est celui de
+    l'ERP recopié faute de comptage.
+    """
+    kept: Held = {}
+    consolidated: Held = {}
+    for journal_id, group in lines_by_journal.items():
+        for line in group:
+            if line.qty_manual is None:
+                continue
+            if journal_id in enforced and line.source is DataSource.SYSTEM:
+                continue
+            target = (
+                consolidated if line.source is DataSource.CONSOLIDATION else kept
+            )
+            target[(journal_id, line.item_number)] = line.qty_manual
+    return kept, consolidated
+
+
+def consolidation_findings(
+    consolidated: Mapping[tuple[str, str], Decimal],
+    lines: Sequence[CountJournalLine],
+    *,
+    reported: int = ROUND_TRIP_REPORTED,
+) -> tuple[list[RowError], dict[str, int]]:
+    """Ce que l'import remplace dans un journal rempli par la consolidation.
+
+    Ne regarde que les journaux que le fichier **touche** : une consolidation
+    dont le journal n'est pas dans l'export reste ce qu'elle est.
+
+    :returns: les constats, et trois comptes — ``replaced`` (articles dont la
+        quantité importée remplace celle de la consolidation), ``changed``
+        (parmi eux, ceux dont le chiffre diffère) et ``dropped`` (articles que
+        la consolidation comptait et que le fichier ne rapporte pas).
+    """
+    touched = {line.journal_id for line in lines}
+    imported = {(line.journal_id, line.item_number): line for line in lines}
+    replaced = [key for key in consolidated if key in imported]
+    changed = [
+        key for key in replaced if consolidated[key] != imported[key].qty_imported
+    ]
+    dropped = sorted(
+        key for key in consolidated
+        if key[0] in touched and key not in imported
+    )
+    counts = {
+        "replaced": len(replaced), "changed": len(changed), "dropped": len(dropped),
+    }
+    if not replaced and not dropped:
+        return [], counts
+
+    findings = [
+        RowError(
+            0, "counted_quantity", len(replaced),
+            f"Le journal avait été rempli par la consolidation : les quantités "
+            f"importées priment et la remplacent pour {len(replaced)} article(s), "
+            f"dont {len(changed)} avec un chiffre différent.",
+        )
+    ]
+    findings.extend(
+        RowError(
+            0, "counted_quantity", imported[key].qty_imported,
+            f"{key[1]} : la consolidation donnait {_plain(consolidated[key])}, "
+            f"l'export en rapporte {_plain(imported[key].qty_imported)}. La "
+            "quantité importée s'applique.",
+        )
+        for key in changed[:reported]
+    )
+    if dropped:
+        named = ", ".join(key[1] for key in dropped[:reported])
+        more = len(dropped) - reported
+        findings.append(
+            RowError(
+                0, "item_number", len(dropped),
+                f"{len(dropped)} article(s) comptés par la consolidation sont "
+                f"absents du fichier et ne sont plus comptés dans ce journal : "
+                f"{named}{f' et {more} autre(s)' if more > 0 else ''}. "
+                "« Consolider et alimenter le journal » les y remet.",
+            )
+        )
+    return findings, counts

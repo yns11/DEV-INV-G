@@ -918,7 +918,10 @@ Chargez l'export OData des lignes de journaux. À chaque rechargement :
   automatiquement** (cas typique : stock ERP à zéro, stock compté positif) ;
 - une ligne portant sur un emplacement **désactivé** est ignorée avec un
   avertissement explicite, jamais silencieusement ;
-- un journal dont toutes les lignes sont marquées postées passe en **Posté**.
+- un journal dont toutes les lignes sont marquées postées passe en **Posté** ;
+- les quantités que la **consolidation GENERIQUE** avait écrites dans le journal
+  `B06VRAC / GENERIQUE` **cèdent la place** à celles du fichier — voir
+  [2.11](#211-consolider), *Le journal importé prime sur la consolidation*.
 
 Rechargez autant de fois que nécessaire pendant la journée.
 
@@ -1267,6 +1270,50 @@ manquent, et ce qui bloque. Le bouton **Consolider** :
 
 Le journal est ensuite exportable **au format d'import ERP** : il s'importe au
 lieu d'être recopié à la main.
+
+#### Le journal importé prime sur la consolidation
+
+La consolidation produit le journal ; vous le portez dans l'ERP, vous l'y
+corrigez s'il le faut, et c'est ce journal-là qui ajuste le stock. Quand il
+revient par **Journaux de comptage → Import ERP**, **ses quantités priment sur
+celles de la consolidation**, et les dernières importées remplacent les
+précédentes.
+
+| Ce que vous faites | Ce que lisent les écarts pour `B06VRAC / GENERIQUE` |
+|---|---|
+| Vous comptez les zones, sans rien importer | la consolidation, recalculée en direct depuis les feuilles |
+| Vous importez le journal GENERIQUE, posté ou non | **les quantités du fichier** |
+| Vous le réimportez | celles du **dernier** fichier |
+| Vous retouchez une feuille après l'import | toujours celles du fichier — la consolidation reste affichée à l'écran, à titre de comparaison |
+| Vous cliquez **Consolider et alimenter le journal** après un import | la consolidation, de nouveau — l'écran vous le fait confirmer |
+| Vous **supprimez le comptage** du journal (2.6 bis) | la consolidation, de nouveau |
+
+Le dernier geste l'emporte, donc : l'import sur la consolidation, et une
+consolidation relancée exprès sur l'import — jusqu'au prochain import.
+
+**Le fichier est le comptage du journal, y compris par ce qu'il omet.** Un
+article que la consolidation comptait et que le fichier ne rapporte pas n'est
+plus compté dans GENERIQUE. Le rapport d'import le dit et le nomme :
+
+- combien de quantités de la consolidation ont été remplacées, et combien avec
+  un chiffre différent — chacune nommée, « la consolidation donnait 1 336,92,
+  l'export en rapporte 1 337 » ;
+- quels articles ont disparu du journal parce que le fichier ne les porte pas.
+
+Si le fichier était partiel, **Consolider et alimenter le journal** les y remet.
+
+Deux choses ne changent pas. Une quantité que vous avez **corrigée à la main**
+dans le journal survit à l'import, comme partout ailleurs : c'est une décision,
+et aucun import n'en efface. Et les autres journaux gardent leur règle de
+toujours.
+
+Tant que l'import prime, un bandeau le rappelle en tête de l'écran de
+consolidation, et la fenêtre qui décompose une quantité comptée montre le
+journal — « importé de l'ERP » — plutôt que le détail par zone, qui ne
+l'expliquerait plus.
+
+> **Si le journal avait déjà été importé avant cette règle**, réimportez-le une
+> fois : c'est l'import qui applique la bascule.
 
 #### Si la consolidation est bloquée
 

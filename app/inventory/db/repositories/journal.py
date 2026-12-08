@@ -386,6 +386,15 @@ class JournalRepository(_Base):
         mesure, et la manuelle prime. Quand plusieurs lignes manuelles existent
         pour un article, l'écho de l'ERP se pose sur une seule d'entre elles —
         la plus ancienne — pour que le total reste celui des saisies.
+
+        Sauf la consolidation, qui cède devant l'import
+        ----------------------------------------------
+        Elle écrit elle aussi une valeur « manuelle », et se trouvait protégée
+        comme une correction humaine : le journal revenait de l'ERP, corrigé
+        là-bas, et c'est le chiffre de la consolidation qui restait. Ses lignes
+        (``source = CONSOLIDATION``) partent donc avec les importées, et le
+        fichier devient le comptage du journal — absences comprises. Une ligne
+        corrigée à la main porte ``MANUAL`` et reste.
         """
         owns = conn is None
         ctx = self.db.transaction() if owns else _NullContext(conn)
@@ -395,7 +404,8 @@ class JournalRepository(_Base):
                 # keep any line a user has touched.
                 cur.execute(
                     "UPDATE count_journal_line SET deleted_at = now() "
-                    "WHERE journal_id = ANY(%s::uuid[]) AND qty_manual IS NULL "
+                    "WHERE journal_id = ANY(%s::uuid[]) "
+                    "AND (qty_manual IS NULL OR source = 'CONSOLIDATION') "
                     "AND deleted_at IS NULL",
                     (list(journal_ids),),
                 )
@@ -687,6 +697,25 @@ class JournalRepository(_Base):
                     ],
                 )
         return len(lines)
+
+    def carries_import(
+        self, journal_id: str, *, conn: psycopg.Connection | None = None
+    ) -> bool:
+        """Vrai si le journal porte des quantités **importées** qui comptent.
+
+        Pour GENERIQUE, c'est ce qui dit qui fait foi : la consolidation, ou ce
+        que l'ERP a rapporté. Une ligne de consolidation portant l'écho d'un
+        ancien import ne compte pas — l'état que laissait l'ancienne règle, et
+        qui se résorbe au prochain import.
+        """
+        row = self._fetch_one(
+            "SELECT 1 AS present FROM count_journal_line "
+            "WHERE journal_id = %s AND deleted_at IS NULL "
+            "AND qty_imported IS NOT NULL AND source <> 'CONSOLIDATION' LIMIT 1",
+            (journal_id,),
+            conn=conn,
+        )
+        return row is not None
 
     def listed_item_numbers(self, campaign_id: str) -> set[str]:
         """Articles present on a counting journal, whatever its status.

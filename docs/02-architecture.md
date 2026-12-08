@@ -201,8 +201,15 @@ Et il **compare**. Quand l'application tient déjà une quantité pour cet artic
 — une consolidation, une correction — et que l'export n'en rapporte pas la même,
 le rapport d'import le dit et le compte. Il ne suppose rien de la cause : un
 arrondi dans un tableur en amont, un collage partiel, une correction faite dans
-l'ERP seulement. Il ne corrige rien non plus — la valeur de l'application prime
-et reste en place, l'exploitant tranche.
+l'ERP seulement. Pour une **correction saisie**, il ne corrige rien non plus —
+la valeur de l'application prime et reste en place, l'exploitant tranche.
+
+Pour la **consolidation GENERIQUE**, la décision est prise, et dans l'autre
+sens : ce qui revient de l'ERP est le journal tel qu'il a été posté, et **il
+prime**. Les lignes que la consolidation avait écrites cèdent la place à celles
+du fichier, les écarts cessent de recalculer la consolidation par-dessus, et le
+rapport nomme ce qui a changé et ce qui a disparu. Le dernier geste l'emporte :
+consolider de nouveau réécrit le journal, jusqu'au prochain import.
 
 ### Une commande métier écrit tout, ou rien
 

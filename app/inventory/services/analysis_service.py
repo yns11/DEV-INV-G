@@ -35,7 +35,6 @@ from ..domain.enums import (
     AuditAction,
     CountSection,
     ItemType,
-    JournalStatus,
     LocationStatus,
 )
 from ..domain.models import (
@@ -156,21 +155,22 @@ class AnalysisService:
         Once the journal is **posted** the provisional view stands down. Posting
         is what the ERP will be adjusted by; recomputing over it would let a late
         sheet edit silently contradict a figure somebody has already signed off.
+
+        Il s'efface de même dès que le journal porte un **import** : ce qui
+        revient de l'ERP prime sur ce que la consolidation calcule — voir
+        :meth:`ConsolidationService.journal_prevails`.
         """
         warehouse = campaign.config.generic_warehouse
         location = campaign.config.generic_location
         ctx = self.ctx
 
-        generic_key = campaign.config.generic_key
-        journal = next(
-            (j for j in ctx.journals.list(campaign.id) if j.key == generic_key), None
-        )
-        if journal is not None and journal.status is JournalStatus.POSTED:
-            return counted
-
         from .consolidation_service import ConsolidationService
 
-        result = ConsolidationService(ctx).consolidate(campaign, preview=True, provisional=True)
+        consolidation = ConsolidationService(ctx)
+        if consolidation.journal_prevails(campaign):
+            return counted
+
+        result = consolidation.consolidate(campaign, preview=True, provisional=True)
         kept = [
             c for c in counted
             if not (c.warehouse_id == warehouse and c.location_id == location)
@@ -698,23 +698,33 @@ class AnalysisService:
         """
         ctx = self.ctx
         generic = campaign.config.generic_key
+        from .consolidation_service import ConsolidationService
+
+        # Quand l'import prime, GENERIQUE se lit comme n'importe quel journal :
+        # le décomposer par zone expliquerait un chiffre par des quantités qui
+        # ne le composent plus.
+        imported = ConsolidationService(ctx).import_prevails(campaign)
         out: list[dict[str, Any]] = []
         for row in ctx.journals.counted_quantities(campaign.id):
             if row["item_number"] != item_number:
                 continue
             key = (row["warehouse_id"], row["location_id"])
-            if key == (generic.warehouse_id, generic.location_id):
+            is_generic = key == (generic.warehouse_id, generic.location_id)
+            if is_generic and not imported:
                 continue
             out.append({
                 "origin": "Journal de comptage",
                 "where": f"{row['warehouse_id']} / {row['location_id']}",
                 "warehouseId": row["warehouse_id"],
                 "locationId": row["location_id"],
-                "detail": "",
+                "detail": (
+                    "importé de l'ERP — prime sur la consolidation"
+                    if is_generic else ""
+                ),
                 "qty": float(row["qty"]),
             })
-
-        from .consolidation_service import ConsolidationService
+        if imported:
+            return out
 
         result = ConsolidationService(ctx).consolidate(
             campaign, preview=True, provisional=True

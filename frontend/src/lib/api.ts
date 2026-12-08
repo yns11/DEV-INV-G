@@ -862,6 +862,8 @@ export const api = {
     }),
   consolidationPreview: (id: string) =>
     request<{
+      /** Le journal GENERIQUE porte un import de l'ERP : c'est lui qui prime. */
+      importPrevails?: boolean
       lines: ConsolidationLine[]
       totalQty: number
       zonesIncluded: string[]
@@ -880,6 +882,8 @@ export const api = {
     request<{
       runId: string
       journalId: string
+      /** Ce geste a remplacé des quantités importées de l'ERP. */
+      replacedImport?: boolean
       lines: number
       totalQty: number
       zonesIncluded: string[]

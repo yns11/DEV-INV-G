@@ -65,3 +65,69 @@ describe('Le WIP sans nomenclature à l’écran de consolidation', () => {
     expect(SCREEN).not.toMatch(/disabled=\{[^}]*orphanRows/)
   })
 })
+
+/**
+ * Le journal GENERIQUE importé prime sur la consolidation.
+ *
+ * Le serveur lit désormais les quantités importées dès que le journal en
+ * porte. L'écran de consolidation, lui, continue de montrer ce que donnent les
+ * feuilles : sans un mot, il afficherait des chiffres que les écarts ne
+ * retiennent plus, et son bouton principal remplacerait un import sans le dire.
+ */
+describe('Le journal importé prime, et l’écran de consolidation le dit', () => {
+  const API = read('../lib/api.ts')
+
+  it('l’aperçu reçoit l’information du serveur', () => {
+    expect(API).toMatch(/importPrevails\?: boolean[\s\S]*consolidation\/preview/)
+    expect(SCREEN).toContain('preview.data?.importPrevails === true')
+  })
+
+  it('un bandeau nomme le journal et dit ce qui compte', () => {
+    const bandeau = SCREEN.slice(
+      SCREEN.indexOf('{importPrevails && ('),
+      SCREEN.indexOf('{confirmReplace && ('),
+    )
+    expect(bandeau).toContain('porte les quantités importées de l’ERP')
+    expect(bandeau).toContain('${genericName}')
+    expect(bandeau).toContain('l’import prime sur la')
+    expect(bandeau).toContain('un nouvel import les met à jour')
+  })
+
+  it('le nom du journal vient de la campagne, pas d’une constante', () => {
+    expect(SCREEN).toContain(
+      '`${overview.campaign.config.generic_warehouse} / ${overview.campaign.config.generic_location}`',
+    )
+  })
+
+  it('consolider demande alors confirmation au lieu d’écrire', () => {
+    expect(SCREEN).toContain(
+      'onClick={() => (importPrevails ? setConfirmReplace(true) : run.mutate())}',
+    )
+  })
+
+  it('la confirmation dit ce qui est remplacé et comment le défaire', () => {
+    const fenetre = SCREEN.slice(
+      SCREEN.indexOf('{confirmReplace && ('),
+      SCREEN.indexOf('{orphanRows.length > 0 && ('),
+    )
+    expect(fenetre).toContain('Remplacer les quantités importées de l’ERP ?')
+    expect(fenetre).toContain('Remplacer par la consolidation')
+    expect(fenetre).toContain('onClick={() => run.mutate()}')
+    expect(fenetre).toContain('jusqu’au prochain import')
+    expect(fenetre).toContain('point de restauration')
+    expect(fenetre).toContain('Annuler')
+  })
+
+  it('la fenêtre se ferme une fois la consolidation faite', () => {
+    const succes = SCREEN.slice(
+      SCREEN.indexOf('const run = useMutation({'),
+      SCREEN.indexOf('const reclassify = useMutation({'),
+    )
+    expect(succes).toContain('setConfirmReplace(false)')
+  })
+
+  it('le message de succès dit qu’un import a été remplacé', () => {
+    expect(API).toContain('replacedImport?: boolean')
+    expect(SCREEN).toMatch(/result\.replacedImport\s*\?[\s\S]*sont remplacées/)
+  })
+})

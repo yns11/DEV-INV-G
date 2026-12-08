@@ -534,8 +534,9 @@ posée explicitement et à trois reprises (`guide §1.6`, `§2.1`, `§2.9`).
 ### EX-CPT-1 — Importer les lignes de journaux de comptage
 - **À chaque rechargement** : les valeurs importées sont rafraîchies, **les corrections manuelles sont préservées** ; un journal présent dans le fichier mais absent du référentiel est **créé** (cas typique : stock ERP à zéro, compté positif) ; une ligne sur un emplacement **désactivé** est ignorée **avec un avertissement explicite, jamais silencieusement** ; un journal dont toutes les lignes sont postées passe en *Posté*.
 - **Rechargeable autant de fois que nécessaire pendant la journée.**
+- **Le journal GENERIQUE importé prime sur la consolidation** : ses quantités remplacent celles que la consolidation avait écrites, et les dernières importées remplacent les précédentes ; les écarts cessent de recalculer la consolidation par-dessus. Une consolidation relancée exprès réécrit le journal, jusqu'au prochain import. Une correction saisie à la main survit à l'import, là comme ailleurs.
 - **Critère d'acceptation** : après dix rechargements, aucune correction manuelle n'a été perdue.
-- **Statut** : **[CO]** — `guide §2.4`, `test_journal_import_snapshots.py`, `test_snapshot_reload.py`.
+- **Statut** : **[CO]** — `guide §2.4`, `guide §2.11`, `test_journal_import_snapshots.py`, `test_snapshot_reload.py`, `test_import_prime_sur_consolidation.py`.
 
 ### EX-CPT-2 — Corriger une ligne de comptage
 - La valeur importée reste **visible à côté** de la valeur corrigée, et la provenance de la ligne passe à *saisie manuelle*.
@@ -1147,7 +1148,7 @@ réimplémentation perd en premier.
 | **Une décision d'étiquette est prise puis le journal réimporté** | La décision survit au réimport |
 | **Une ligne corrigée à la main est réimportée** | La correction survit **et reste seule** : le rechargement retrouve la ligne de l'article et rafraîchit sa valeur ERP en place. Il n'en crée pas une seconde à côté, qui s'ajouterait à la première — c'est ce qui a fait compter deux fois les 245 articles d'un journal GENERIQUE sur une campagne terrain (migration 032) |
 | **Deux relevés manuels du même article au même endroit** | Ils restent deux lignes et s'additionnent : l'écran permet de les créer, et aucun index unique ne l'interdit. L'écho de l'ERP se pose sur une seule d'entre elles, toujours la même |
-| **Ce qui revient de l'ERP n'est pas ce qui y est parti** | Le rapport d'import le **dit et le compte**, article par article. Il ne suppose rien de la cause — arrondi dans un tableur en amont, collage partiel, correction faite dans l'ERP seulement — et ne corrige rien : la valeur de l'application prime et reste en place |
+| **Ce qui revient de l'ERP n'est pas ce qui y est parti** | Le rapport d'import le **dit et le compte**, article par article. Il ne suppose rien de la cause — arrondi dans un tableur en amont, collage partiel, correction faite dans l'ERP seulement — et ne corrige rien pour une **correction saisie** : la valeur de l'application prime et reste en place. Pour la **consolidation GENERIQUE**, c'est l'inverse : **le journal importé prime**, ses quantités remplacent celles de la consolidation, et le rapport nomme ce qui a changé et ce qui a disparu |
 | **Une clôture de zone était trop rapide** | Rouvrir, toujours permis |
 | **Un périmètre a été coché de travers** | Desceller (motif obligatoire), puis redéclarer |
 

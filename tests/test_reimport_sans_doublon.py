@@ -149,7 +149,12 @@ def _compte(ctx, campaign, item=ITEM) -> Decimal | None:
 
 
 class TestLaConsolidationNEstPasDoubleeParSonRetour:
-    """Le cas réel, au grain d'un article."""
+    """Le cas réel, au grain d'un article.
+
+    La règle a changé depuis : la consolidation **cède** devant l'import — voir
+    ``test_import_prime_sur_consolidation``. Le doublon, lui, reste interdit, et
+    c'est ce que ces contrôles tiennent : une ligne, un chiffre.
+    """
 
     def test_le_journal_ne_porte_quune_ligne(self, ctx, campaign, journal_id):
         _valeur_de_lapplication(ctx, campaign, journal_id, 40,
@@ -159,9 +164,7 @@ class TestLaConsolidationNEstPasDoubleeParSonRetour:
         )
         assert len(_lignes(ctx, campaign, journal_id)) == 1
 
-    def test_et_la_quantite_comptee_reste_celle_du_comptage(
-        self, ctx, campaign, journal_id
-    ):
+    def test_et_la_quantite_comptee_ne_double_pas(self, ctx, campaign, journal_id):
         """Le chiffre que l'exploitant a vu doubler."""
         _valeur_de_lapplication(ctx, campaign, journal_id, 40,
                                 source=DataSource.CONSOLIDATION)
@@ -170,18 +173,50 @@ class TestLaConsolidationNEstPasDoubleeParSonRetour:
         )
         assert _compte(ctx, campaign) == Decimal(40)
 
-    def test_la_ligne_porte_desormais_les_deux_valeurs(
-        self, ctx, campaign, journal_id
-    ):
-        """Ce que l'écho de l'ERP apportait n'est pas jeté, il est reporté."""
+    def test_c_est_la_quantite_importee_qui_compte(self, ctx, campaign, journal_id):
+        """L'ERP a corrigé 40 en 42 : c'est 42, ni 40 ni 82."""
         _valeur_de_lapplication(ctx, campaign, journal_id, 40,
                                 source=DataSource.CONSOLIDATION)
         ctx.journals.replace_imported_lines(
-            campaign.id, [journal_id], [_importee(campaign, journal_id, 40)]
+            campaign.id, [journal_id], [_importee(campaign, journal_id, 42)]
+        )
+        assert _compte(ctx, campaign) == Decimal(42)
+
+    def test_la_ligne_qui_reste_est_celle_de_limport(
+        self, ctx, campaign, journal_id
+    ):
+        _valeur_de_lapplication(ctx, campaign, journal_id, 40,
+                                source=DataSource.CONSOLIDATION)
+        ctx.journals.replace_imported_lines(
+            campaign.id, [journal_id], [_importee(campaign, journal_id, 42)]
         )
         ligne = _lignes(ctx, campaign, journal_id)[0]
-        assert ligne.qty_manual == Decimal(40)
-        assert ligne.qty_imported == Decimal(40)
+        assert ligne.qty_manual is None
+        assert ligne.qty_imported == Decimal(42)
+        assert ligne.source is DataSource.ERP_IMPORT
+
+    def test_un_article_consolide_absent_du_fichier_sen_va(
+        self, ctx, campaign, journal_id
+    ):
+        """Le journal importé est le comptage, y compris par ce qu'il omet."""
+        _valeur_de_lapplication(ctx, campaign, journal_id, 40,
+                                source=DataSource.CONSOLIDATION)
+        ctx.journals.replace_imported_lines(
+            campaign.id, [journal_id],
+            [_importee(campaign, journal_id, 5, item="P-AUTRE")],
+        )
+        assert [l.item_number for l in _lignes(ctx, campaign, journal_id)] == [
+            "P-AUTRE"
+        ]
+
+    def test_un_journal_que_limport_ne_touche_pas_garde_sa_consolidation(
+        self, ctx, campaign, journal_id
+    ):
+        _valeur_de_lapplication(ctx, campaign, journal_id, 40,
+                                source=DataSource.CONSOLIDATION)
+        ctx.journals.replace_imported_lines(campaign.id, [], [])
+
+        assert _compte(ctx, campaign) == Decimal(40)
 
     def test_rien_ne_saccumule_aux_rechargements_suivants(
         self, ctx, campaign, journal_id

@@ -76,6 +76,7 @@ export function ConsolidationTab({
   const showError = useErrorToast()
   const startDownload = useDownload()
   const [wipItem, setWipItem] = useState<string | null>(null)
+  const [confirmReplace, setConfirmReplace] = useState(false)
 
   const preview = useQuery({
     queryKey: ['consolidation-preview', campaignId],
@@ -94,9 +95,12 @@ export function ConsolidationTab({
     mutationFn: () => api.runConsolidation(campaignId),
     onSuccess: (result) => {
       void queryClient.invalidateQueries()
+      setConfirmReplace(false)
       toast.success(
         `Consolidation effectuée : ${result.lines} article(s)`,
-        `${result.zonesIncluded.length} zone(s) incluses. Le journal GENERIQUE est prêt à exporter.`,
+        result.replacedImport
+          ? `${result.zonesIncluded.length} zone(s) incluses. Les quantités importées de l’ERP que portait le journal sont remplacées.`
+          : `${result.zonesIncluded.length} zone(s) incluses. Le journal GENERIQUE est prêt à exporter.`,
       )
     },
     onError: (error) => showError(error, 'Consolidation impossible'),
@@ -116,9 +120,52 @@ export function ConsolidationTab({
 
   const blocking = preview.data?.findings.filter((f) => f.severity === 'BLOCKER') ?? []
   const orphanRows = orphans.data ?? []
+  // Le journal porte ce que l'ERP a rapporté : ce sont ces quantités que
+  // lisent les écarts, et consolider de nouveau les remplacerait. On le dit
+  // avant le clic, et on le fait confirmer.
+  const importPrevails = preview.data?.importPrevails === true
+  const genericName = `${overview.campaign.config.generic_warehouse} / ${overview.campaign.config.generic_location}`
 
   return (
     <div className="stack">
+      {importPrevails && (
+        <Alert tone="info" title={`Le journal ${genericName} porte les quantités importées de l’ERP`}>
+          Ce sont elles qui comptent dans les écarts : l’import prime sur la
+          consolidation, et un nouvel import les met à jour. La consolidation
+          ci-dessous reste calculée depuis les feuilles, à titre de comparaison.
+          « Consolider et alimenter le journal » remplacerait les quantités
+          importées par celles de la consolidation.
+        </Alert>
+      )}
+      {confirmReplace && (
+        <Modal
+          title="Remplacer les quantités importées de l’ERP ?"
+          onClose={() => setConfirmReplace(false)}
+          width={520}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmReplace(false)} disabled={run.isPending}>
+                Annuler
+              </Button>
+              <Button variant="danger" onClick={() => run.mutate()} disabled={run.isPending}>
+                {run.isPending ? 'Consolidation…' : 'Remplacer par la consolidation'}
+              </Button>
+            </>
+          }
+        >
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <p>
+              Le journal {genericName} porte aujourd’hui ce que l’ERP a rapporté.
+              Consolider le réécrit avec les quantités des feuilles : ce sont
+              elles qui compteront dans les écarts, jusqu’au prochain import du
+              journal.
+            </p>
+            <p className="subtle">
+              Se défait par un point de restauration, ou en réimportant le journal.
+            </p>
+          </div>
+        </Modal>
+      )}
       {orphanRows.length > 0 && (
         <Alert
           tone="warning"
@@ -205,7 +252,7 @@ export function ConsolidationTab({
               variant="primary"
               icon={<Icons.refresh size={14} />}
               disabled={!overview.permissions.countSheets || run.isPending || blocking.length > 0}
-              onClick={() => run.mutate()}
+              onClick={() => (importPrevails ? setConfirmReplace(true) : run.mutate())}
             >
               {run.isPending ? 'Consolidation…' : 'Consolider et alimenter le journal'}
             </Button>

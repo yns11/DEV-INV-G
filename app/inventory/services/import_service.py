@@ -14,7 +14,6 @@ from __future__ import annotations
 import datetime as dt
 import logging
 from collections.abc import Sequence
-from decimal import Decimal
 from typing import Any
 
 from ..db import new_id
@@ -70,7 +69,11 @@ from .import_parsing import (
     _require_period,
 )
 from .import_replay import replay_batch
-from .import_round_trip import round_trip_findings
+from .import_round_trip import (
+    consolidation_findings,
+    held_values,
+    round_trip_findings,
+)
 from .portfolio_service import import_portfolios
 from .product_service import import_products
 
@@ -717,13 +720,11 @@ class ImportService:
             j.id for j in journals.values()
             if j.status is JournalStatus.BOOK_ENFORCED
         }
-        held: dict[tuple[str, str], Decimal] = {
-            (journal_id, line.item_number): line.qty_manual
-            for journal_id, group in ctx.journals.lines_by_journal(campaign.id).items()
-            for line in group
-            if line.qty_manual is not None
-            and not (journal_id in enforced_ids and line.source is DataSource.SYSTEM)
-        }
+        # Ni celles que la **consolidation** a écrites : l'import prime sur
+        # elle, et c'est un autre constat qui le dit.
+        held, consolidated = held_values(
+            ctx.journals.lines_by_journal(campaign.id), enforced=enforced_ids
+        )
 
         keys_in_file = {
             LocationKey(warehouse_id=l.warehouse_id, location_id=l.location_id)
@@ -854,6 +855,8 @@ class ImportService:
 
             findings, divergences = round_trip_findings(held, lines)
             outcome.warnings.extend(findings)
+            superseded, consolidation = consolidation_findings(consolidated, lines)
+            outcome.warnings.extend(superseded)
 
             touched = sorted(posted_flags)
 
@@ -936,6 +939,7 @@ class ImportService:
                     "journalsCreated": len(to_create),
                     "journalsPosted": len(fully_posted),
                     "bookEnforcementLifted": lifted,
+                    "consolidationSuperseded": consolidation,
                     "disabledLocationsSkipped": sorted(str(k) for k in disabled),
                     "erpJournals": len(erp_journals),
                 },
@@ -967,6 +971,9 @@ class ImportService:
             # Le compte est entier même quand la liste est tronquée : c'est lui
             # qui distingue l'accident du fichier entier qui a dérivé.
             "roundTripMismatches": divergences,
+            # Ce que l'import a remplacé dans un journal que la consolidation
+            # avait rempli : c'est lui qui prime, et il le dit.
+            "consolidationSuperseded": consolidation,
         }
         return outcome
 

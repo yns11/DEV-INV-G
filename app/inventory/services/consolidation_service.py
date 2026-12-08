@@ -45,6 +45,7 @@ from ..domain.enums import (
 from ..domain.models import (
     Campaign,
     ConsolidatedLine,
+    CountJournal,
     CountJournalLine,
     CountSheet,
     CountSheetLine,
@@ -161,6 +162,51 @@ class ConsolidationService:
             totals[line.item_number] = totals.get(line.item_number, ZERO) + line.qty
         return totals
 
+    # ------------------------------------------------- qui fait foi, et quand
+
+    def generic_journal(self, campaign: Campaign) -> CountJournal | None:
+        """Le journal de comptage de l'emplacement GENERIQUE, s'il existe."""
+        key = campaign.config.generic_key
+        return next(
+            (j for j in self.ctx.journals.list(campaign.id) if j.key == key), None
+        )
+
+    def import_prevails(self, campaign: Campaign) -> bool:
+        """Vrai quand le journal GENERIQUE porte ce que l'ERP a rapporté.
+
+        **L'import prime sur la consolidation.** La consolidation produit le
+        journal ; l'exploitant le porte dans l'ERP, l'y corrige s'il le faut,
+        et c'est ce journal-là qui ajuste le stock. Quand il revient par
+        l'import des journaux de comptage, ses quantités sont donc les
+        bonnes — et les dernières importées remplacent les précédentes.
+
+        Le dernier geste l'emporte : « Consolider et alimenter le journal »
+        réécrit le journal, qui ne porte alors plus d'import, et la
+        consolidation refait foi jusqu'au prochain import. Supprimer le
+        comptage du journal a le même effet.
+
+        Un journal remis « en attente » ne compte pour rien — ses lignes ne
+        sont pas lues — et ne peut donc pas primer.
+        """
+        journal = self.generic_journal(campaign)
+        return (
+            journal is not None
+            and journal.status in (JournalStatus.IN_PROGRESS, JournalStatus.POSTED)
+            and self.ctx.journals.carries_import(journal.id)
+        )
+
+    def journal_prevails(self, campaign: Campaign) -> bool:
+        """Vrai quand les écarts lisent le journal, et non les feuilles.
+
+        Deux cas : le journal est **posté** — recalculer par-dessus laisserait
+        une retouche tardive contredire un chiffre déjà validé — ou il porte un
+        **import**, qui prime sur la consolidation.
+        """
+        journal = self.generic_journal(campaign)
+        return journal is not None and (
+            journal.status is JournalStatus.POSTED or self.import_prevails(campaign)
+        )
+
     def consolidate_and_save(self, campaign: Campaign) -> dict[str, Any]:
         """Consolidate, persist the run, and post it to the GENERIQUE journal.
 
@@ -185,9 +231,10 @@ class ConsolidationService:
             )
 
         generic_key = campaign.config.generic_key
-        journal = next(
-            (j for j in ctx.journals.list(campaign.id) if j.key == generic_key), None
-        )
+        journal = self.generic_journal(campaign)
+        # Lu avant d'écrire : après, le journal ne portera plus d'import, et la
+        # trace doit dire que ce geste-ci en a remplacé un.
+        replaced_import = self.import_prevails(campaign)
         if journal is None:
             # La consolidation ne crée plus ce journal. Un journal apparu tout
             # seul dans la liste est un journal dont personne n'a décidé le
@@ -249,6 +296,11 @@ class ConsolidationService:
                     f"Consolidation GENERIQUE : {len(result.lines)} article(s), "
                     f"{len(result.zones_included)} zone(s) incluse(s), "
                     f"{len(result.findings)} constat(s)."
+                    + (
+                        " Les quantités importées de l'ERP que portait le "
+                        "journal sont remplacées."
+                        if replaced_import else ""
+                    )
                 ),
                 after={
                     "runId": run_id,
@@ -256,6 +308,7 @@ class ConsolidationService:
                     "zonesIncluded": result.zones_included,
                     "zonesSkipped": result.zones_skipped,
                     "journalId": journal.id,
+                    "replacedImport": replaced_import,
                     # Ce que le journal ne contient pas, et que quelqu'un a
                     # choisi de poster quand même : la trace ne doit pas
                     # obliger à rouvrir le calcul pour le retrouver.
@@ -271,6 +324,7 @@ class ConsolidationService:
         return {
             "runId": run_id,
             "journalId": journal.id,
+            "replacedImport": replaced_import,
             "lines": len(result.lines),
             "totalQty": float(result.total_qty),
             "zonesIncluded": result.zones_included,
@@ -433,6 +487,10 @@ class ConsolidationService:
         result = self.consolidate(campaign, preview=True)
         items = self.ctx.referentials.items_by_number(campaign.id)
         return {
+            # Ce que l'écran doit dire avant qu'on clique : le journal porte un
+            # import, c'est lui que lisent les écarts, et consolider le
+            # remplacerait.
+            "importPrevails": self.import_prevails(campaign),
             "lines": [self.line_payload(line, items) for line in result.lines],
             "totalQty": float(result.total_qty),
             "zonesIncluded": result.zones_included,

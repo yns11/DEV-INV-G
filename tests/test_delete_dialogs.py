@@ -86,7 +86,14 @@ class TestTheDialogSaysWhatGoes:
     def test_it_distinguishes_the_reversible_from_the_rest(self):
         ui = self.ui()
         assert "Rattrapable" in ui
-        assert "Sans retour depuis l’application" in ui
+        assert "Se défait par un point de restauration" in ui
+
+    def test_it_no_longer_claims_there_is_no_way_back(self):
+        """Il y en a un depuis que la campagne garde son état avant chaque
+        étape : annoncer « sans retour » enverrait ressaisir ce qui se remet."""
+        ui = self.ui()
+        assert "Sans retour depuis l’application" not in ui
+        assert "Points de restauration" in ui
 
     def test_the_destructive_button_looks_destructive(self):
         assert 'variant="danger"' in self.ui()

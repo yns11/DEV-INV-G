@@ -10,9 +10,17 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { useOutletContext } from 'react-router-dom'
 import { api, download, downloads } from '../lib/api'
 import { compositeKey, splitCompositeKey } from '../lib/rowKey'
-import type { GridContract, Journal, JournalStatus, Overview } from '../lib/types'
+import type {
+  GridContract,
+  Journal,
+  JournalLine,
+  JournalStatus,
+  Overview,
+} from '../lib/types'
 import {
+  DASH,
   JOURNAL_STATUS_LABELS,
+  SEAL_STATUS_LABELS,
   moneyShort,
   qty,
   label as toLabel,
@@ -26,6 +34,7 @@ import {
   Badge,
   Button,
   Card,
+  ConfirmDelete,
   EmptyState,
   Icons,
   Modal,
@@ -105,6 +114,8 @@ function JournalsTab({
   const [selected, setSelected] = useState<Set<string>>(new Set())
   const [openJournal, setOpenJournal] = useState<Journal | null>(null)
   const [statusFilter, setStatusFilter] = useState<JournalStatus | 'ALL'>('ALL')
+  // Supprimer emporte les lignes comptées : le geste se confirme.
+  const [deleting, setDeleting] = useState(false)
 
   const [focus] = useFocusMode()
   const query = useQuery({
@@ -130,6 +141,20 @@ function JournalsTab({
       )
     },
     onError: (error) => showError(error, 'Changement de statut impossible'),
+  })
+
+  const removeJournals = useMutation({
+    mutationFn: (ids: string[]) => api.deleteJournals(campaignId, ids),
+    onSuccess: (result) => {
+      void queryClient.invalidateQueries()
+      setSelected(new Set())
+      setDeleting(false)
+      toast.success(
+        `${result.deleted} journal(aux) remis en attente`,
+        `${result.linesRemoved} ligne(s) comptée(s) supprimée(s). Ces journaux sont de nouveau à compter.`,
+      )
+    },
+    onError: (error) => showError(error, 'Suppression impossible'),
   })
 
   const rows = useMemo(() => {
@@ -176,7 +201,49 @@ function JournalsTab({
       ),
       value: (row) => row.status,
     },
-    { key: 'journal_number', label: 'N° ERP', width: 140 },
+    {
+      // Après le statut de comptage, et distinct de lui : l'un dit où en est la
+      // saisie, l'autre dit si l'emplacement a déjà été compté avant le jour J.
+      // Un emplacement précompté et scellé ressemblait ici à un emplacement qui
+      // attend encore quelqu'un — c'est pourtant la première chose qu'on
+      // regarde le matin du comptage, quand on répartit les équipes.
+      key: 'sealStatus',
+      label: 'Scellement',
+      width: 180,
+      filter: 'choice',
+      render: (row) => (
+        <Badge
+          tone={
+            row.sealStatus === 'SEALED_DRIFTING'
+              ? 'warning'
+              : row.sealStatus === 'SEALED_CLEAN'
+                ? 'success'
+                : 'neutral'
+          }
+          title={
+            row.sealStatus === 'SEALED_DRIFTING'
+              ? 'Précompté et scellé, mais l’ERP du jour J ne dit pas tout à fait la même chose. Rien à trancher : voir les dérives dans les Contrôles.'
+              : row.sealStatus === 'SEALED_CLEAN'
+                ? 'Précompté et scellé : son comptage est fait, daté et figé.'
+                : 'Compté le jour J, avec le reste.'
+          }
+        >
+          {toLabel(SEAL_STATUS_LABELS, row.sealStatus)}
+        </Badge>
+      ),
+      value: (row) => toLabel(SEAL_STATUS_LABELS, row.sealStatus),
+    },
+    {
+      // Lu dans les lignes, pas dans l'en-tête. `journal_number` est un champ
+      // de `count_journal` que rien n'écrit jamais : un journal de comptage
+      // naît d'un emplacement, le numéro ERP arrive plus tard avec les lignes.
+      // La colonne était donc vide sur tous les écrans, ici comme dans l'export.
+      key: 'erpJournalNumbers',
+      label: 'N° ERP',
+      width: 160,
+      value: (row) => row.erpJournalNumbers.join(', '),
+      render: (row) => row.erpJournalNumbers.join(', ') || DASH,
+    },
     {
       key: 'lineCount',
       label: 'Lignes',
@@ -274,11 +341,34 @@ function JournalsTab({
             >
               Forcer au stock ERP
             </Button>
+            <Button
+              size="sm"
+              variant="danger"
+              disabled={removeJournals.isPending}
+              onClick={() => setDeleting(true)}
+              title="Supprime le comptage des journaux sélectionnés : ils redeviennent « en attente »"
+            >
+              Supprimer le comptage
+            </Button>
             <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
               Désélectionner
             </Button>
           </div>
         </Alert>
+      )}
+
+      {deleting && (
+        <ConfirmDelete
+          what={`le comptage de ${selected.size} journal(aux)`}
+          consequences={[
+            'Leurs lignes comptées, importées comme saisies à la main.',
+            'Leur statut : postés, forcés ou en cours, ils redeviennent « en attente ».',
+            'Les journaux eux-mêmes restent dans la liste, à compter de nouveau.',
+          ]}
+          pending={removeJournals.isPending}
+          onConfirm={() => removeJournals.mutate([...selected])}
+          onClose={() => setDeleting(false)}
+        />
       )}
 
       <Card
@@ -357,6 +447,115 @@ function JournalModal({
     onError: (error) => showError(error, 'Correction impossible'),
   })
 
+  const canEdit = editable && journal.status !== 'POSTED'
+
+  const lineColumns: Column<JournalLine>[] = [
+    {
+      key: 'item_number',
+      label: 'Article',
+      width: 180,
+      filter: 'text',
+      render: (row) => <span className="mono">{row.item_number}</span>,
+    },
+    {
+      key: 'qty_imported',
+      label: 'Importé',
+      width: 110,
+      numeric: true,
+      filter: 'range',
+      render: (row) =>
+        row.qty_imported === null ? (
+          <span className="subtle">—</span>
+        ) : (
+          <span className="subtle">{qty(row.qty_imported)}</span>
+        ),
+    },
+    {
+      key: 'qty_manual',
+      label: 'Corrigé',
+      width: 120,
+      numeric: true,
+      filter: 'range',
+      // La valeur importée reste à côté : c'est tout l'intérêt des deux
+      // colonnes, et recharger l'export dix fois dans la journée ne doit
+      // jamais effacer ce qu'une main a écrit ici.
+      render: (row) =>
+        canEdit ? (
+          <input
+            className="num"
+            inputMode="decimal"
+            defaultValue={row.qty_manual ?? ''}
+            placeholder="—"
+            aria-label={`Quantité corrigée ${row.item_number}`}
+            onBlur={(event) => {
+              const raw = event.target.value.trim()
+              const next = raw === '' ? null : Number(raw.replace(',', '.'))
+              if (next === (row.qty_manual ?? null)) return
+              if (next !== null && Number.isNaN(next)) return
+              saveLine.mutate({
+                lineId: row.id,
+                itemNumber: row.item_number,
+                qty: next,
+              })
+            }}
+          />
+        ) : row.qty_manual === null ? (
+          <span className="subtle">—</span>
+        ) : (
+          qty(row.qty_manual)
+        ),
+    },
+    {
+      key: 'qty',
+      label: 'Retenu',
+      width: 110,
+      numeric: true,
+      filter: 'range',
+      render: (row) => <strong>{qty(row.qty)}</strong>,
+    },
+    {
+      key: 'bookQty',
+      label: 'Stock ERP',
+      width: 120,
+      numeric: true,
+      filter: 'range',
+      render: (row) => <span className="subtle">{qty(row.bookQty)}</span>,
+    },
+    {
+      key: 'varianceQty',
+      label: 'Écart',
+      width: 110,
+      numeric: true,
+      filter: 'range',
+      render: (row) => (
+        <span
+          className={
+            row.varianceQty === 0 ? 'neutral' : row.varianceQty > 0 ? 'pos' : 'neg'
+          }
+        >
+          {qty(row.varianceQty)}
+        </span>
+      ),
+    },
+    { key: 'unit', label: 'Unité', width: 90, filter: 'choice' },
+    {
+      key: 'effectiveSource',
+      label: 'Source',
+      width: 150,
+      filter: 'choice',
+      render: (row) => (
+        <SourceBadge source={row.effectiveSource} overridden={row.isOverridden} />
+      ),
+    },
+    {
+      key: 'comment',
+      label: 'Commentaire',
+      width: 220,
+      filter: 'text',
+      render: (row) => row.comment || <span className="subtle">—</span>,
+    },
+  ]
+
   return (
     <Modal
       title={
@@ -416,69 +615,17 @@ function JournalModal({
               </Alert>
             )}
 
-            <div className="table-wrap" style={{ maxHeight: 420 }}>
-              <table className="data">
-                <thead>
-                  <tr>
-                    <th>Article</th>
-                    <th className="num">Importé</th>
-                    <th className="num">Corrigé</th>
-                    <th className="num">Retenu</th>
-                    <th className="num">Stock ERP</th>
-                    <th className="num">Écart</th>
-                    <th>Source</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {data.lines.map((line) => (
-                    <tr key={line.id}>
-                      <td className="mono">{line.item_number}</td>
-                      <td className="num subtle">
-                        {line.qty_imported === null ? '—' : qty(line.qty_imported)}
-                      </td>
-                      <td className="editable num">
-                        {editable && journal.status !== 'POSTED' ? (
-                          <input
-                            className="num"
-                            inputMode="decimal"
-                            defaultValue={line.qty_manual ?? ''}
-                            placeholder="—"
-                            onBlur={(event) => {
-                              const raw = event.target.value.trim()
-                              const next = raw === '' ? null : Number(raw.replace(',', '.'))
-                              if (next === (line.qty_manual ?? null)) return
-                              if (next !== null && Number.isNaN(next)) return
-                              saveLine.mutate({
-                                lineId: line.id,
-                                itemNumber: line.item_number,
-                                qty: next,
-                              })
-                            }}
-                          />
-                        ) : line.qty_manual === null ? (
-                          <span className="subtle">—</span>
-                        ) : (
-                          qty(line.qty_manual)
-                        )}
-                      </td>
-                      <td className="num">
-                        <strong>{qty(line.qty)}</strong>
-                      </td>
-                      <td className="num subtle">{qty(line.bookQty)}</td>
-                      <td className={`num ${line.varianceQty === 0 ? 'neutral' : line.varianceQty > 0 ? 'pos' : 'neg'}`}>
-                        {qty(line.varianceQty)}
-                      </td>
-                      <td>
-                        <SourceBadge
-                          source={line.effectiveSource}
-                          overridden={line.isOverridden}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+            <DataGrid<JournalLine>
+              rows={data.lines}
+              columns={lineColumns}
+              getRowId={(row) => row.id}
+              maxHeight={420}
+              exportTitle={`Journal ${journal.warehouse_id} ${journal.location_id}`}
+              campaignId={campaignId}
+              searchPlaceholder="Filtrer par référence…"
+              emptyTitle="Aucune ligne sur ce journal"
+              emptyBody="Chargez l’export ERP, ou saisissez une quantité."
+            />
 
             {journal.status === 'POSTED' && (
               <Alert tone="info" title="Journal posté">
@@ -508,6 +655,8 @@ function LocationsTab({
   const toast = useToast()
   const showError = useErrorToast()
   const [selected, setSelected] = useState<Set<string>>(new Set())
+  // En analyse, le retrait ne se défait pas dans la phase : il se confirme.
+  const [confirming, setConfirming] = useState(false)
 
   const query = useQuery({
     queryKey: ['locations', campaignId],
@@ -520,6 +669,7 @@ function LocationsTab({
     onSuccess: (result, variables) => {
       void queryClient.invalidateQueries()
       setSelected(new Set())
+      setConfirming(false)
       toast.success(
         `${result.updated} emplacement(s) ${variables.status === 'ACTIVE' ? 'réactivé(s)' : 'désactivé(s)'}`,
         variables.status === 'DISABLED'
@@ -544,6 +694,21 @@ function LocationsTab({
         </Badge>
       ),
       value: (row) => String(row.type),
+    },
+    {
+      // Un emplacement que seul un journal fait exister : l'ERP n'y porte aucun
+      // stock, mais son comptage entre dans les écarts. Le dire, c'est dire
+      // pourquoi il est là alors que le stock ERP ne le connaît pas.
+      key: 'journalOnly',
+      label: 'Origine',
+      width: 150,
+      render: (row) =>
+        row.journalOnly ? (
+          <Badge tone="warning">Journal seul</Badge>
+        ) : (
+          <span className="subtle">Stock ERP</span>
+        ),
+      value: (row) => (row.journalOnly ? 'Journal seul' : 'Stock ERP'),
     },
     {
       key: 'status',
@@ -572,14 +737,32 @@ function LocationsTab({
     },
   ]
 
-  const editable = overview.permissions.locations
+  // Le **périmètre**, pas le référentiel : retirer un emplacement reste
+  // possible en analyse, là où le référentiel, lui, est gelé.
+  const editable = overview.permissions.locationScope
+  const inAnalysis = overview.campaign.status === 'ANALYSIS'
+  const selectedKeys = () =>
+    [...selected].map((key) => {
+      const [warehouseId, locationId] = splitCompositeKey(key)
+      return { warehouseId, locationId }
+    })
 
   return (
     <div className="stack">
       <Alert tone="info" title="Périmètre de comptage">
-        Construit automatiquement à partir du stock ERP. Désactiver un emplacement
-        supprime son journal et le sort de tous les indicateurs.
+        Construit automatiquement à partir du stock ERP, plus les emplacements
+        qu’un journal de comptage a fait apparaître sans stock ERP («&nbsp;Journal
+        seul&nbsp;»). Désactiver un emplacement supprime son journal et le sort de
+        tous les indicateurs, écarts compris.
       </Alert>
+      {inAnalysis && editable && (
+        <Alert tone="warning" title="En analyse, un retrait ne se défait pas">
+          Vous pouvez encore retirer un emplacement du périmètre : ses quantités
+          sortent des écarts. Mais son journal et ses lignes comptées sont
+          supprimés, et il ne pourra pas être réactivé dans cette phase — les
+          journaux de comptage ne se chargent plus.
+        </Alert>
+      )}
 
       {selected.size > 0 && editable && (
         <div className="row-wrap">
@@ -588,32 +771,25 @@ function LocationsTab({
             variant="danger"
             disabled={setStatus.isPending}
             onClick={() =>
-              setStatus.mutate({
-                keys: [...selected].map((key) => {
-                  const [warehouseId, locationId] = splitCompositeKey(key)
-                  return { warehouseId, locationId }
-                }),
-                status: 'DISABLED',
-              })
+              inAnalysis
+                ? setConfirming(true)
+                : setStatus.mutate({ keys: selectedKeys(), status: 'DISABLED' })
             }
           >
             Désactiver {selected.size} emplacement(s)
           </Button>
-          <Button
-            size="sm"
-            disabled={setStatus.isPending}
-            onClick={() =>
-              setStatus.mutate({
-                keys: [...selected].map((key) => {
-                  const [warehouseId, locationId] = splitCompositeKey(key)
-                  return { warehouseId, locationId }
-                }),
-                status: 'ACTIVE',
-              })
-            }
-          >
-            Réactiver
-          </Button>
+          {/* Réactiver recrée un journal vide : en analyse il ne pourrait plus
+              être rempli, et le serveur le refuse. Ne pas offrir le bouton
+              vaut mieux que l'offrir pour afficher un refus. */}
+          {!inAnalysis && (
+            <Button
+              size="sm"
+              disabled={setStatus.isPending}
+              onClick={() => setStatus.mutate({ keys: selectedKeys(), status: 'ACTIVE' })}
+            >
+              Réactiver
+            </Button>
+          )}
           <Button size="sm" variant="ghost" onClick={() => setSelected(new Set())}>
             Désélectionner
           </Button>
@@ -636,6 +812,41 @@ function LocationsTab({
           )}
         </AsyncBoundary>
       </Card>
+
+      {confirming && (
+        <Modal
+          title={`Retirer ${selected.size} emplacement(s) du périmètre ?`}
+          onClose={() => setConfirming(false)}
+          width={540}
+          footer={
+            <>
+              <Button variant="ghost" disabled={setStatus.isPending} onClick={() => setConfirming(false)}>
+                Annuler
+              </Button>
+              <Button
+                variant="danger"
+                disabled={setStatus.isPending}
+                onClick={() => setStatus.mutate({ keys: selectedKeys(), status: 'DISABLED' })}
+              >
+                {setStatus.isPending ? 'Retrait…' : 'Retirer du périmètre'}
+              </Button>
+            </>
+          }
+        >
+          <div className="stack" style={{ gap: 'var(--space-2)' }}>
+            <p>La campagne est en analyse. Ce retrait :</p>
+            <ul className="stack" style={{ gap: 'var(--space-1)' }}>
+              <li>sort ces emplacements des écarts, des valeurs et de tous les indicateurs ;</li>
+              <li>supprime leur journal de comptage et ses lignes ;</li>
+              <li>
+                <strong>ne peut pas être défait dans cette phase</strong> : un emplacement
+                ne se réactive plus en analyse.
+              </li>
+            </ul>
+            <p className="subtle">Le retrait est inscrit dans la piste d’audit, avec le nombre de lignes supprimées.</p>
+          </div>
+        </Modal>
+      )}
     </div>
   )
 }

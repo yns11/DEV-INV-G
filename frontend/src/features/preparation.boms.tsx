@@ -231,7 +231,7 @@ export function BomsTab({
         contract={contract}
         target="boms"
         disabled={!overview.permissions.boms}
-        disabledReason="Les nomenclatures sont gelées depuis le passage en phase de comptage."
+        disabledReason="Les nomenclatures sont gelées depuis le passage en phase d’analyse."
         onImported={() => {
           void queryClient.invalidateQueries({ queryKey: ['boms'] })
           void queryClient.invalidateQueries({ queryKey: ['bom-health'] })

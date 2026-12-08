@@ -19,21 +19,24 @@ from ..config import Settings, get_settings
 from ..db import (
     AdjustmentRepository,
     AnalysisRepository,
+    ArbitrationRepository,
     AuditRepository,
     BackflushRepository,
     BookStockRepository,
     CampaignRepository,
     ConsolidationRepository,
     Database,
-    EarlyCountBatchRepository,
     EarlyCountDriftRepository,
     ErpJournalRepository,
     EvidenceBlobRepository,
     ImportBatchRepository,
     JournalRepository,
+    PortfolioRepository,
+    ProductRepository,
     ReferentialRepository,
     ScanJobRepository,
     SheetRepository,
+    SnapshotRepository,
     StockFlowRepository,
     get_database,
 )
@@ -94,16 +97,24 @@ class ServiceContext:
         return ErpJournalRepository(self.db)
 
     @functools.cached_property
-    def early_counts(self) -> EarlyCountBatchRepository:
-        return EarlyCountBatchRepository(self.db)
-
-    @functools.cached_property
     def drifts(self) -> EarlyCountDriftRepository:
         return EarlyCountDriftRepository(self.db)
 
     @functools.cached_property
     def sheets(self) -> SheetRepository:
         return SheetRepository(self.db)
+
+    @functools.cached_property
+    def arbitrations(self) -> ArbitrationRepository:
+        return ArbitrationRepository(self.db)
+
+    @functools.cached_property
+    def portfolios(self) -> PortfolioRepository:
+        return PortfolioRepository(self.db)
+
+    @functools.cached_property
+    def products(self) -> ProductRepository:
+        return ProductRepository(self.db)
 
     @functools.cached_property
     def consolidation(self) -> ConsolidationRepository:
@@ -136,6 +147,10 @@ class ServiceContext:
     @functools.cached_property
     def scan_jobs(self) -> ScanJobRepository:
         return ScanJobRepository(self.db)
+
+    @functools.cached_property
+    def snapshots(self) -> SnapshotRepository:
+        return SnapshotRepository(self.db)
 
     @functools.cached_property
     def evidence_blobs(self) -> EvidenceBlobRepository:
@@ -322,9 +337,11 @@ _ASPECT_LABELS = {
     "items": "Le référentiel articles",
     "boms": "Les nomenclatures",
     "locations": "Le référentiel emplacements",
+    "location_scope": "Le périmètre des emplacements",
     "book_stock": "Le stock ERP",
     "zones": "Les zones GENERIQUE",
     "count_journals": "Les journaux de comptage",
+    "early_counts": "Les comptages avancés",
     "count_sheets": "Les feuilles de comptage",
     "count_entries": "La saisie des comptages",
     "post_journal": "Le postage des journaux",
@@ -332,6 +349,8 @@ _ASPECT_LABELS = {
     "analysis": "L'analyse des écarts",
     "backflush": "L'écart backflush",
     "stock_flow": "La réconciliation entre campagnes",
+    "settings": "Les paramètres de la campagne",
+    "managers": "Les gestionnaires et leurs périmètres",
 }
 
 _STATUS_LABELS = {

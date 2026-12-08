@@ -10,10 +10,11 @@
 
 import type {
   Drift,
-  DriftResolution,
-  EarlyBatch,
   ErpJournal,
+  ErpJournalLine,
+  CampaignSource,
   LabelAlert,
+  RecountedInPlace,
   ScopeCandidate,
   ClosureChecklist,
   CampaignPage,
@@ -21,6 +22,7 @@ import type {
   Analytics,
   Arbitration,
   AssignableCause,
+  CauseShare,
   AuditEvent,
   BackflushView,
   Campaign,
@@ -64,6 +66,7 @@ import type {
   AssistantAnswer,
   AssistantProfiles,
   AssistantTurn,
+  Snapshot,
 } from './types'
 
 export class ApiError extends Error {
@@ -243,6 +246,12 @@ export const api = {
     }),
   deleteCampaign: (id: string) =>
     request<void>(`/campaigns/${id}`, { method: 'DELETE' }),
+  /** Tout ou rien : un seul refus arrête le lot et le dit. */
+  deleteCampaigns: (ids: string[]) =>
+    request<{ deleted: number; codes: string[] }>('/campaigns/bulk-delete', {
+      method: 'POST',
+      body: JSON.stringify({ ids }),
+    }),
   transitionReadiness: (id: string, target: string) =>
     request<TransitionReadiness>(`/campaigns/${id}/transition-readiness${qs({ target })}`),
   // Lisible pendant toute la phase d'analyse, et pas seulement dans la fenêtre
@@ -273,6 +282,36 @@ export const api = {
     request<AuditEvent[]>(`/campaigns/${id}/audit${qs(params)}`),
   importHistory: (id: string) =>
     request<Array<Record<string, unknown>>>(`/campaigns/${id}/imports`),
+
+  // ------------------------------------------------- points de restauration
+  /** Les états gardés de la campagne, du plus récent au plus ancien. */
+  snapshots: (id: string) => request<Snapshot[]>(`/campaigns/${id}/snapshots`),
+  /** Poser un repère à la main, avant un geste dont on n'est pas sûr. */
+  createSnapshot: (id: string, label: string) =>
+    request<Snapshot>(`/campaigns/${id}/snapshots`, {
+      method: 'POST',
+      body: JSON.stringify({ label }),
+    }),
+  /** Ramener la campagne à l'état d'un point — phase comprise. */
+  restoreSnapshot: (id: string, snapshotId: string) =>
+    request<{ snapshotId: string; undoSnapshotId: string | null; status: string; rows: number }>(
+      `/campaigns/${id}/snapshots/${snapshotId}/restore`,
+      { method: 'POST' },
+    ),
+  deleteSnapshot: (id: string, snapshotId: string) =>
+    request<{ deleted: boolean }>(`/campaigns/${id}/snapshots/${snapshotId}`, {
+      method: 'DELETE',
+    }),
+  /**
+   * Les scans archivés de la campagne — une ligne par document déposé.
+   *
+   * Une pile déposée d'un coup est un seul document, et les feuilles qu'on y a
+   * lues pointent toutes dessus : la liste les regroupe plutôt que de rendre
+   * dix fois le même PDF. Elle ne porte pas les octets ; le fichier se demande
+   * ensuite par `downloads.sheetEvidence`.
+   */
+  archivedScans: (id: string) =>
+    request<Array<Record<string, unknown>>>(`/campaigns/${id}/scans`),
 
   // ------------------------------------------------------------ referentials
   // `counted` keeps only what a GENERIQUE sheet or a counting journal names.
@@ -342,7 +381,12 @@ export const api = {
     id: string,
     itemNumber: string,
     aspect: string,
-    params: { warehouseId?: string; locationId?: string } = {},
+    params: {
+      warehouseId?: string
+      locationId?: string
+      /** Rendre aussi les emplacements désactivés — masqués par défaut. */
+      includeDisabled?: boolean
+    } = {},
   ) =>
     request<{
       itemNumber: string
@@ -352,6 +396,8 @@ export const api = {
       unitCost: number
       total: number
       totalValue: number
+      /** Combien de lignes la réponse a écartées faute d'emplacement actif. */
+      hiddenDisabled: number
       rows: Array<Record<string, unknown>>
     }>(
       `/campaigns/${id}/analysis/breakdown/${encodeURIComponent(itemNumber)}${qs({
@@ -389,7 +435,7 @@ export const api = {
     }>(`/campaigns/${id}/bom-health`),
   bookStock: (
     id: string,
-    params: { limit?: number; offset?: number; top?: number } = {},
+    params: { limit?: number; offset?: number; top?: number; mine?: boolean } = {},
   ) =>
     request<{
       total: number
@@ -406,6 +452,28 @@ export const api = {
       warehouses: Array<Record<string, unknown>>
       locations: Array<Record<string, unknown>>
     }>(`/campaigns/${id}/locations`),
+
+  // ------------------------------------------------------------ portefeuilles
+  /** Qui suit quelle référence, et ce que ça pèse par personne. */
+  portfolios: (id: string) =>
+    request<{
+      /** Une ligne par couple référence / personne : une référence partagée en a plusieurs. */
+      rows: Array<{ itemNumber: string; actor: string; name: string; known: boolean }>
+      byActor: Array<{ actor: string; items: number }>
+      /** Références **distinctes** ayant au moins un propriétaire — pas la hauteur de `rows`. */
+      items: number
+      unassigned: number
+    }>(`/campaigns/${id}/portfolios`),
+  clearPortfolios: (id: string) =>
+    request<{ removed: number }>(`/campaigns/${id}/portfolios`, { method: 'DELETE' }),
+  products: (id: string) =>
+    request<{
+      rows: Array<{ itemNumber: string; product: string; name: string; known: boolean }>
+      byProduct: Array<{ product: string; items: number }>
+      unassigned: number
+    }>(`/campaigns/${id}/products`),
+  clearProducts: (id: string) =>
+    request<{ removed: number }>(`/campaigns/${id}/products`, { method: 'DELETE' }),
 
   // ----------------------------------------------------------------- imports
   importFile: (id: string, target: string, file: File, options: {
@@ -425,6 +493,17 @@ export const api = {
       { method: 'POST', body: form },
     )
   },
+  /**
+   * Repasser le fichier d'un chargement déjà fait.
+   *
+   * Il n'y a pas d'annulation d'import — une ligne mise à jour en place ne
+   * garde pas son image d'avant. Le fichier d'origine, lui, est archivé, et
+   * comme l'import remplace, le rejouer remet ce qu'il portait.
+   */
+  replayImport: (id: string, batchId: string) =>
+    request<ImportResult>(`/campaigns/${id}/imports/${batchId}/replay`, {
+      method: 'POST',
+    }),
   /** Whether an ERP read is possible, and from which tables. */
   erpSource: () => request<ErpSource>('/erp/source'),
   /**
@@ -455,6 +534,30 @@ export const api = {
       })}`,
       { method: 'POST' },
     ),
+  /** Les campagnes dont cette grille peut être reprise, et ce qu'elles portent. */
+  campaignSources: (id: string, target: string) =>
+    request<CampaignSource[]>(
+      `/campaigns/${id}/import/${target}/campaign-sources`,
+    ),
+  /**
+   * Reprendre une grille d'une autre campagne.
+   *
+   * Les lignes rentrent au même point qu'un fichier : mêmes validations, même
+   * essai à blanc, même grille modifiable ensuite. Ce n'est pas une porte
+   * dérobée dans le référentiel.
+   */
+  importFromCampaign: (id: string, target: string, sourceCampaignId: string, options: {
+    dryRun?: boolean
+    replace?: boolean
+  } = {}) =>
+    request<ImportResult & ImportPreview>(
+      `/campaigns/${id}/import/${target}/campaign${qs({
+        sourceCampaignId,
+        dryRun: options.dryRun || undefined,
+        replace: options.replace || undefined,
+      })}`,
+      { method: 'POST' },
+    ),
   importPaste: (id: string, target: string, text: string, options: {
     dryRun?: boolean
     replace?: boolean
@@ -481,6 +584,11 @@ export const api = {
   // -------------------------------------------------------- comptages avancés
   erpJournals: (id: string) =>
     request<ErpJournal[]>(`/campaigns/${id}/early-counts/journals`),
+  /** Les lignes brutes d'un journal ERP, telles que l'ERP les a produites. */
+  erpJournalLines: (id: string, journalId: string) =>
+    request<ErpJournalLine[]>(
+      `/campaigns/${id}/early-counts/journals/${journalId}/lines`,
+    ),
   scopeProposal: (id: string, journalId: string) =>
     request<ScopeCandidate[]>(
       `/campaigns/${id}/early-counts/journals/${journalId}/scope-proposal`,
@@ -494,46 +602,19 @@ export const api = {
       `/campaigns/${id}/early-counts/journals/${journalId}/scope`,
       { method: 'PUT', body: JSON.stringify({ locations }) },
     ),
-  earlyBatches: (id: string) =>
-    request<EarlyBatch[]>(`/campaigns/${id}/early-counts/batches`),
-  createEarlyBatch: (
-    id: string,
-    body: { code: string; label?: string; countedOn?: string | null; erpJournalIds: string[] },
-  ) =>
-    request<EarlyBatch>(`/campaigns/${id}/early-counts/batches`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
-  closeEarlyBatch: (id: string, batchId: string) =>
-    request<EarlyBatch>(`/campaigns/${id}/early-counts/batches/${batchId}/close`, {
-      method: 'POST',
-    }),
-  sealEarlyBatch: (id: string, batchId: string) =>
-    request<EarlyBatch>(`/campaigns/${id}/early-counts/batches/${batchId}/seal`, {
-      method: 'POST',
-    }),
-  unsealEarlyBatch: (id: string, batchId: string, reason: string) =>
-    request<EarlyBatch>(`/campaigns/${id}/early-counts/batches/${batchId}/unseal`, {
-      method: 'POST',
-      body: JSON.stringify({ reason }),
-    }),
+  unsealJournal: (id: string, journalId: string, reason: string) =>
+    request<{ locations: number }>(
+      `/campaigns/${id}/early-counts/journals/${journalId}/unseal`,
+      { method: 'POST', body: JSON.stringify({ reason }) },
+    ),
   drifts: (id: string) =>
     request<Drift[]>(`/campaigns/${id}/early-counts/drifts`),
-  resolveDrifts: (
-    id: string,
-    body: {
-      driftIds: string[]
-      resolution: DriftResolution
-      causeCode?: string
-      comment?: string
-    },
-  ) =>
-    request<{ resolved: number }>(`/campaigns/${id}/early-counts/drifts/resolve`, {
-      method: 'POST',
-      body: JSON.stringify(body),
-    }),
   labelAlerts: (id: string) =>
     request<LabelAlert[]>(`/campaigns/${id}/early-counts/label-alerts`),
+  recountedInPlace: (id: string) =>
+    request<RecountedInPlace[]>(
+      `/campaigns/${id}/early-counts/recounted-in-place`,
+    ),
 
   // ---------------------------------------------------------------- counting
   // `focus` is a server-side filter: the browser asks for it, the server
@@ -552,6 +633,12 @@ export const api = {
       method: 'POST',
       body: JSON.stringify({ journalIds, status }),
     }),
+  /** Vide des journaux de comptage et les remet « en attente ». */
+  deleteJournals: (id: string, journalIds: string[]) =>
+    request<{ deleted: number; linesRemoved: number }>(
+      `/campaigns/${id}/counting/journals/delete`,
+      { method: 'POST', body: JSON.stringify({ journalIds }) },
+    ),
   saveJournalLine: (id: string, journalId: string, body: {
     lineId?: string | null
     itemNumber: string
@@ -588,10 +675,36 @@ export const api = {
     passes?: 1 | 2
     freeEntry?: boolean
     managerCode?: string
+    blankRows?: Record<string, number>
   }) =>
     request<Zone>(`/campaigns/${id}/generic/zones`, {
       method: 'POST',
       body: JSON.stringify(body),
+    }),
+  /**
+   * Créer d'un coup toutes les zones d'un bloc collé.
+   *
+   * Tout ou rien côté serveur : un lot à moitié créé laisserait un état que
+   * personne n'a voulu, et dont rien ne dit comment le défaire.
+   */
+  createZones: (id: string, zones: Array<{
+    code: string
+    label?: string
+    blankRows?: Record<string, number>
+  }>) =>
+    request<{ created: number; zones: Zone[] }>(
+      `/campaigns/${id}/generic/zones/bulk`,
+      { method: 'POST', body: JSON.stringify({ zones }) },
+    ),
+  /** Combien de lignes vierges chaque section de cette zone imprime. */
+  setZoneBlankRows: (
+    id: string,
+    zoneId: string,
+    blankRows: Record<string, number>,
+  ) =>
+    request<Zone>(`/campaigns/${id}/generic/zones/${zoneId}/blank-rows`, {
+      method: 'POST',
+      body: JSON.stringify({ blankRows }),
     }),
   setZonePasses: (id: string, zoneIds: string[], passes: 1 | 2) =>
     request<{ updated: number; sheetsRemoved: number; sheetsCreated: number }>(
@@ -639,10 +752,32 @@ export const api = {
       method: 'PUT',
       body: JSON.stringify({ lines, replace, expectedVersion }),
     }),
+  /** Renommer une zone : son code, et facultativement libellé et secteur. */
+  renameZone: (
+    id: string,
+    zoneId: string,
+    body: { code: string; label?: string; sector?: string },
+  ) =>
+    request<Zone>(`/campaigns/${id}/generic/zones/${zoneId}/rename`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   deleteSheetLine: (id: string, lineId: string) =>
     request<{ deleted: boolean }>(`/campaigns/${id}/generic/lines/${lineId}`, {
       method: 'DELETE',
     }),
+  /**
+   * Le texte imprimé en tête de chaque section d'une zone.
+   *
+   * Un texte vide n'est pas enregistré : il remet le défaut. La réponse rend ce
+   * qui est **retenu**, pas ce qui a été envoyé, pour que l'écran voie cette
+   * différence tout de suite plutôt qu'au prochain rechargement.
+   */
+  setSectionLabels: (id: string, zoneId: string, labels: Record<string, string>) =>
+    request<{ labels: Record<string, string> }>(
+      `/campaigns/${id}/generic/zones/${zoneId}/section-labels`,
+      { method: 'POST', body: JSON.stringify({ labels }) },
+    ),
   setZoneNegative: (id: string, zoneIds: string[], allowed: boolean) =>
     request<{ updated: number }>(`/campaigns/${id}/generic/zones/negative`, {
       method: 'POST',
@@ -687,8 +822,10 @@ export const api = {
   /** Le dernier scan de cette feuille, pour reprendre un suivi interrompu. */
   sheetScanJob: (id: string, sheetId: string) =>
     request<ScanJob | null>(`/campaigns/${id}/generic/sheets/${sheetId}/scan/job`),
-  arbitrations: (id: string, zoneId?: string) =>
-    request<Arbitration[]>(`/campaigns/${id}/generic/arbitrations${qs({ zoneId })}`),
+  arbitrations: (id: string, zoneId?: string, divergentOnly?: boolean) =>
+    request<Arbitration[]>(
+      `/campaigns/${id}/generic/arbitrations${qs({ zoneId, divergentOnly })}`,
+    ),
   refreshArbitrations: (id: string, zoneId: string) =>
     request<Arbitration[]>(
       `/campaigns/${id}/generic/zones/${zoneId}/arbitrations/refresh`,
@@ -699,12 +836,22 @@ export const api = {
       `/campaigns/${id}/generic/arbitrations/${arbitrationId}`,
       { method: 'POST', body: JSON.stringify({ qty, comment }) },
     ),
-  // Fills the fields; it does not decide. Each line still has to be validated
-  // before the consolidation will use it.
-  prefillWithPass2: (id: string, zoneId: string) =>
-    request<{ proposed: number }>(
-      `/campaigns/${id}/generic/zones/${zoneId}/arbitrations/prefill-pass-2`,
-      { method: 'POST' },
+  /**
+   * Valider d'un geste les quantités **affichées**.
+   *
+   * Le corps portait auparavant une règle — « le n°1 partout », « le n°2
+   * partout », « les propositions » — et le serveur allait rechercher la
+   * quantité lui-même. Une quantité tapée dans le champ, ou posée là par un
+   * bouton de remplissage, n'existait pas de son côté : « Valider tout »
+   * comptait comme non tranchées des lignes qui portaient un chiffre sous les
+   * yeux de l'utilisateur. Ce sont maintenant ces quantités-là qui remontent.
+   */
+  decideArbitrations: (
+    id: string, zoneId: string, decisions: { id: string; qty: number }[],
+  ) =>
+    request<{ decided: number; skipped: number }>(
+      `/campaigns/${id}/generic/zones/${zoneId}/arbitrations/decide-all`,
+      { method: 'POST', body: JSON.stringify({ decisions }) },
     ),
   wipWithoutBom: (id: string) =>
     request<WipWithoutBom[]>(`/campaigns/${id}/generic/wip-without-bom`),
@@ -715,6 +862,8 @@ export const api = {
     }),
   consolidationPreview: (id: string) =>
     request<{
+      /** Le journal GENERIQUE porte un import de l'ERP : c'est lui qui prime. */
+      importPrevails?: boolean
       lines: ConsolidationLine[]
       totalQty: number
       zonesIncluded: string[]
@@ -733,6 +882,8 @@ export const api = {
     request<{
       runId: string
       journalId: string
+      /** Ce geste a remplacé des quantités importées de l'ERP. */
+      replacedImport?: boolean
       lines: number
       totalQty: number
       zonesIncluded: string[]
@@ -769,6 +920,8 @@ export const api = {
     limit?: number
     materialOnly?: boolean
     granularity?: 'item' | 'item_location'
+    /** « Uniquement mes références » — résolu côté serveur depuis l'identité. */
+    mine?: boolean
   } = {}) => request<VarianceRow[]>(`/campaigns/${id}/analysis/variances${qs(params)}`),
   aggregate: (id: string, dimension: string, limit = 200) =>
     request<AggregateRow[]>(`/campaigns/${id}/analysis/aggregate${qs({ dimension, limit })}`),
@@ -783,9 +936,54 @@ export const api = {
       `/campaigns/${id}/analysis/compare${qs({ otherCampaignId })}`,
     ),
   causes: (id: string) => request<AssignableCause[]>(`/campaigns/${id}/analysis/causes`),
+  /** Tout le référentiel, causes désactivées comprises — pour le paramétrage. */
+  allCauses: (id: string) =>
+    request<AssignableCause[]>(`/campaigns/${id}/analysis/causes?includeInactive=true`),
+  /** Ajouter une cause au référentiel. Ouvert à toute phase. */
+  createCause: (id: string, body: {
+    code: string
+    label: string
+    family?: string
+    description?: string
+  }) =>
+    request<AssignableCause>(`/campaigns/${id}/analysis/causes`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
+  /** Corriger une cause, ou la désactiver. Seul ce qui est donné change. */
+  updateCause: (id: string, code: string, body: {
+    label?: string
+    family?: string
+    description?: string
+    active?: boolean
+  }) =>
+    request<AssignableCause>(
+      `/campaigns/${id}/analysis/causes/${encodeURIComponent(code)}`,
+      { method: 'PUT', body: JSON.stringify(body) },
+    ),
+  /**
+   * La même cause sur un lot de lignes, en un appel.
+   *
+   * Un appel par ligne donnerait autant de transactions et d'entrées d'audit,
+   * et un échec au milieu laisserait la moitié du lot posée sans que rien ne
+   * dise où. Un commentaire vide ne vide rien : voir `CauseService.save_many`.
+   */
+  saveVarianceCauses: (id: string, body: {
+    itemNumbers: string[]
+    /** Jusqu'à trois causes, posées sur chaque ligne du lot. */
+    causes: CauseShare[]
+    /** Le commentaire de l'écart quand aucune cause n'est retenue. */
+    comment: string
+  }) =>
+    request<{ updated: number }>(`/campaigns/${id}/analysis/variances/causes`, {
+      method: 'POST',
+      body: JSON.stringify(body),
+    }),
   causeSplit: (id: string) => request<CauseSplit>(`/campaigns/${id}/analysis/cause-split`),
   saveVarianceAnalysis: (id: string, itemNumber: string, body: {
-    causeCode: string | null
+    /** Toutes les causes de l'écart : ce qui part remplace ce qui était. */
+    causes: CauseShare[]
+    /** Le commentaire de l'écart quand aucune cause n'est retenue. */
     comment: string
     accepted: boolean
   }) =>
@@ -822,8 +1020,8 @@ export const api = {
     }),
 
   // --------------------------------------------------------------- backflush
-  backflush: (id: string) =>
-    request<BackflushView>(`/campaigns/${id}/analysis/backflush`),
+  backflush: (id: string, params: { mine?: boolean } = {}) =>
+    request<BackflushView>(`/campaigns/${id}/analysis/backflush${qs(params)}`),
   /** La période que l'écran pré-remplit, et que l'utilisateur peut changer. */
   backflushPeriod: (id: string) =>
     request<{ periodStart: string; periodEnd: string }>(
@@ -1015,6 +1213,13 @@ export const assistantApi = {
 
 export const downloads = {
   campaignWorkbook: (id: string) => `/campaigns/${id}/reports/campaign.xlsx`,
+  /**
+   * Le second fichier de l'export : la consolidation GENERIQUE **refaite par
+   * formules**. Le dossier est une photo, celui-ci se recalcule — c'est le
+   * repli du jour où l'application ne répond pas et où le journal doit partir.
+   */
+  consolidationFallback: (id: string) =>
+    `/campaigns/${id}/reports/consolidation-fallback.xlsx`,
   gridTemplate: (id: string, key: string) => `/campaigns/${id}/reports/grids/${key}.xlsx`,
   journal: (id: string, journalId: string) =>
     `/campaigns/${id}/reports/journals/${journalId}.xlsx`,
@@ -1036,7 +1241,7 @@ export const downloads = {
   variances: (
     id: string,
     format: 'xlsx' | 'pdf',
-    params: { granularity?: string; materialOnly?: boolean } = {},
+    params: { granularity?: string; materialOnly?: boolean; mine?: boolean } = {},
   ) => `/campaigns/${id}/reports/variances.${format}${qs(params)}`,
   //ostensiblement générique : chaque grille poste ses propres colonnes et ses
   // propres lignes, donc un tableau ajouté demain a le bouton sans rien coder.

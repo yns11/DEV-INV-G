@@ -1,0 +1,6 @@
+Journal ERP;Date de comptage;Entrepôt;Emplacement;Numéro d'article;Stock ERP;Quantité comptée;Unité;Est posté ERP;Type de journal
+CPT-ATL-01;2026-12-04;ATL;L01;S-109;12;8;PCE;Oui;INVV
+CPT-ATL-01;2026-12-04;ATL;L01;S-107;0;10;PCE;Oui;INVV
+CPT-ATL-01;2026-12-04;ATL;L02;S-108;500;520;PCE;Oui;INVV
+CPT-ATL-01;2026-12-04;ATL;L02;S-110;3;0;PCE;Oui;INVV
+CPT-ATL-01;2026-12-04;ATL;L02;S-111;0;4;PCE;Oui;INVV

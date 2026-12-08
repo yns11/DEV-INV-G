@@ -10,10 +10,42 @@
 import { useState } from 'react'
 
 import { downloads } from '../lib/api'
-import { PRINT_MODE_LABELS, type PrintMode } from '../lib/types'
+import { PRINT_MODE_LABELS, type PrintMode, type Zone } from '../lib/types'
 import {
   Alert, Badge, Button, Field, Icons, Modal, Switch, useDownload,
 } from './ui'
+
+/**
+ * Ce qu'un lot de zones peut produire à l'impression, et combien de feuilles
+ * chaque document donnerait.
+ *
+ * Calculé sur **les zones imprimées** — toutes, ou la sélection — et jamais sur
+ * le site entier quand on n'imprime que la sélection : proposer « sans
+ * quantités » parce qu'une autre zone en a une liste, à une sélection qui n'en
+ * a aucune, c'est offrir un choix que le serveur refusera.
+ *
+ * Quand le lot mélange des zones à liste et des zones en saisie libre sans
+ * liste, « toutes les feuilles à compter » vient en tête : c'est la pile de la
+ * veille d'inventaire, d'un seul tenant, chaque zone dans sa forme.
+ */
+export function batchPrintModes(zones: Pick<Zone, 'printModes'>[]): {
+  modes: PrintMode[]
+  counts: Record<PrintMode, number>
+} {
+  const counts: Record<PrintMode, number> = { counter: 0, blank: 0, list: 0, filled: 0 }
+  let blankOnly = 0
+  for (const zone of zones) {
+    const modes = zone.printModes ?? []
+    for (const mode of modes) counts[mode] = (counts[mode] ?? 0) + 1
+    if (modes.includes('list') || modes.includes('blank')) counts.counter += 1
+    if (modes.includes('blank') && !modes.includes('list')) blankOnly += 1
+  }
+  const mixed = counts.list > 0 && blankOnly > 0
+  const modes = (['counter', 'list', 'blank', 'filled'] as PrintMode[]).filter(
+    (m) => (m === 'counter' ? mixed : counts[m] > 0),
+  )
+  return { modes, counts }
+}
 
 /**
  * Printing a counting sheet.
@@ -54,15 +86,18 @@ export function PrintModal({
   const [withSources, setWithSources] = useState(false)
   const [blankLines, setBlankLines] = useState('40')
 
+  // Une pile « tout » contient aussi des grilles vierges : leur nombre de
+  // lignes se règle ici comme pour une impression vierge.
+  const asksLines = mode === 'blank' || mode === 'counter'
   const lines = Number(blankLines)
   const linesInvalid =
-    mode === 'blank' && (!Number.isInteger(lines) || lines < 10 || lines > 180)
+    asksLines && (!Number.isInteger(lines) || lines < 10 || lines > 180)
 
   const print = () => {
     const options = {
       mode,
       withSources: mode === 'filled' && withSources,
-      blankLines: mode === 'blank' ? lines : undefined,
+      blankLines: asksLines ? lines : undefined,
     }
     startDownload(
       sheetId
@@ -151,10 +186,14 @@ export function PrintModal({
           </div>
         </Field>
 
-        {mode === 'blank' && (
+        {asksLines && (
           <Field
-            label="Nombre de lignes"
-            hint="Entre 10 et 180."
+            label={mode === 'counter' ? 'Nombre de lignes des feuilles vierges' : 'Nombre de lignes'}
+            hint={
+              mode === 'counter'
+                ? 'Entre 10 et 180 — pour les zones en saisie libre qui n’ont pas réglé les leurs.'
+                : 'Entre 10 et 180.'
+            }
             error={linesInvalid ? 'Entier entre 10 et 180.' : undefined}
           >
             <input
@@ -176,7 +215,8 @@ export function PrintModal({
 
         <Alert tone="info" title={PRINT_MODE_LABELS[mode]}>
           {mode === 'blank' && 'Une grille vide : le compteur écrit la référence et la quantité.'}
-          {mode === 'list' && 'La liste à parcourir, plus 5 lignes libres en bord de ligne, 3 en WIP et 2 en WIP terminé.'}
+          {mode === 'counter' && 'Une seule pile, dans l’ordre des zones : la liste à parcourir pour chaque zone qui en a une, une grille vide pour chaque zone en saisie libre qui n’en a pas.'}
+          {mode === 'list' && 'La liste à parcourir, plus 4 lignes libres en bord de ligne, 2 en WIP et 2 en WIP terminé.'}
           {mode === 'filled' && 'Toutes les lignes portant une référence, y compris « non compté ». Aucune ligne vide ajoutée.'}
         </Alert>
       </div>

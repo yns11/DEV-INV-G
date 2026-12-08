@@ -2,20 +2,22 @@
 
 import { useMemo, useState } from 'react'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
-import { api } from '../lib/api'
+import { api, downloads } from '../lib/api'
 import type { ConsolidationLine, Finding, Overview } from '../lib/types'
 import { moneyShort, qty } from '../lib/format'
 import { CompositionBar } from '../components/charts'
 import { DataGrid, type Column } from '../components/DataGrid'
 import { BreakdownModal, DrillCell, type BreakdownAspect } from '../components/BreakdownModal'
-import { Alert, AsyncBoundary, Button, Card, EmptyState, Icons, Modal, Skeleton, useErrorToast, useToast } from '../components/ui'
+import { Alert, AsyncBoundary, Button, Card, EmptyState, Icons, Modal, Skeleton, useDownload, useErrorToast, useToast } from '../components/ui'
 
 /**
  * Ce que la consolidation a écarté, ou ajouté de sa propre initiative.
  *
- * Trois listes que le journal seul ne montre pas, et qui sont précisément
+ * Des listes que le journal seul ne montre pas, et qui sont précisément
  * celles qu'on doit pouvoir relire :
  *
+ *  - un assemblage compté en WIP sans nomenclature ne peut pas être éclaté :
+ *    sa quantité est écartée du journal, et ne bloque plus la consolidation ;
  *  - un produit fini compté en bord de ligne est une erreur de section, et sa
  *    quantité n'entre pas dans le stock — il faut aller chercher la feuille ;
  *  - compté en WIP assemblé il est noté à titre indicatif, ses composants étant
@@ -27,6 +29,15 @@ import { Alert, AsyncBoundary, Button, Card, EmptyState, Icons, Modal, Skeleton,
  * partagent les mêmes colonnes et qu'empilées elles se noieraient.
  */
 const EXCEPTION_PILLS: Array<{ code: string; label: string; hint: string }> = [
+  // En tête, parce que c'est la seule de ces catégories où une quantité
+  // **comptée** reste hors du journal sans que la feuille soit fautive. Elle
+  // bloquait la consolidation ; elle ne la bloque plus, et doit donc se voir
+  // avant de consolider plutôt qu'après.
+  {
+    code: 'WIP_WITHOUT_BOM',
+    label: 'WIP sans nomenclature',
+    hint: 'Comptés en WIP mais impossibles à éclater : leur quantité est écartée du journal. Pour l’y faire entrer, reclassez la ligne en « WIP assemblé » — elle sera comptée telle quelle — ou corrigez la nomenclature.',
+  },
   {
     code: 'FINISHED_ON_LINE_SIDE',
     label: 'Produits finis en bord de ligne',
@@ -41,6 +52,11 @@ const EXCEPTION_PILLS: Array<{ code: string; label: string; hint: string }> = [
     code: 'UNCOUNTED_WITH_BOOK_STOCK',
     label: 'Soldés à zéro',
     hint: 'Stock ERP en GENERIQUE que personne n’a compté : le journal le solde explicitement.',
+  },
+  {
+    code: 'UNKNOWN_ITEM',
+    label: 'Hors référentiel',
+    hint: 'Comptés dans GENERIQUE mais absents du référentiel articles : écartés du journal, sans désignation ni prix, ils n’y seraient valorisables par rien. La quantité est ici pour être corrigée — sur la feuille, ou en complétant le référentiel.',
   },
 ]
 
@@ -58,7 +74,9 @@ export function ConsolidationTab({
   const queryClient = useQueryClient()
   const toast = useToast()
   const showError = useErrorToast()
+  const startDownload = useDownload()
   const [wipItem, setWipItem] = useState<string | null>(null)
+  const [confirmReplace, setConfirmReplace] = useState(false)
 
   const preview = useQuery({
     queryKey: ['consolidation-preview', campaignId],
@@ -77,9 +95,12 @@ export function ConsolidationTab({
     mutationFn: () => api.runConsolidation(campaignId),
     onSuccess: (result) => {
       void queryClient.invalidateQueries()
+      setConfirmReplace(false)
       toast.success(
         `Consolidation effectuée : ${result.lines} article(s)`,
-        `${result.zonesIncluded.length} zone(s) incluses. Le journal GENERIQUE est prêt à exporter.`,
+        result.replacedImport
+          ? `${result.zonesIncluded.length} zone(s) incluses. Les quantités importées de l’ERP que portait le journal sont remplacées.`
+          : `${result.zonesIncluded.length} zone(s) incluses. Le journal GENERIQUE est prêt à exporter.`,
       )
     },
     onError: (error) => showError(error, 'Consolidation impossible'),
@@ -99,12 +120,55 @@ export function ConsolidationTab({
 
   const blocking = preview.data?.findings.filter((f) => f.severity === 'BLOCKER') ?? []
   const orphanRows = orphans.data ?? []
+  // Le journal porte ce que l'ERP a rapporté : ce sont ces quantités que
+  // lisent les écarts, et consolider de nouveau les remplacerait. On le dit
+  // avant le clic, et on le fait confirmer.
+  const importPrevails = preview.data?.importPrevails === true
+  const genericName = `${overview.campaign.config.generic_warehouse} / ${overview.campaign.config.generic_location}`
 
   return (
     <div className="stack">
+      {importPrevails && (
+        <Alert tone="info" title={`Le journal ${genericName} porte les quantités importées de l’ERP`}>
+          Ce sont elles qui comptent dans les écarts : l’import prime sur la
+          consolidation, et un nouvel import les met à jour. La consolidation
+          ci-dessous reste calculée depuis les feuilles, à titre de comparaison.
+          « Consolider et alimenter le journal » remplacerait les quantités
+          importées par celles de la consolidation.
+        </Alert>
+      )}
+      {confirmReplace && (
+        <Modal
+          title="Remplacer les quantités importées de l’ERP ?"
+          onClose={() => setConfirmReplace(false)}
+          width={520}
+          footer={
+            <>
+              <Button variant="ghost" onClick={() => setConfirmReplace(false)} disabled={run.isPending}>
+                Annuler
+              </Button>
+              <Button variant="danger" onClick={() => run.mutate()} disabled={run.isPending}>
+                {run.isPending ? 'Consolidation…' : 'Remplacer par la consolidation'}
+              </Button>
+            </>
+          }
+        >
+          <div className="stack" style={{ gap: 'var(--space-3)' }}>
+            <p>
+              Le journal {genericName} porte aujourd’hui ce que l’ERP a rapporté.
+              Consolider le réécrit avec les quantités des feuilles : ce sont
+              elles qui compteront dans les écarts, jusqu’au prochain import du
+              journal.
+            </p>
+            <p className="subtle">
+              Se défait par un point de restauration, ou en réimportant le journal.
+            </p>
+          </div>
+        </Modal>
+      )}
       {orphanRows.length > 0 && (
         <Alert
-          tone="danger"
+          tone="warning"
           title={`${orphanRows.length} ligne(s) WIP sans nomenclature`}
           actions={
             overview.permissions.countSheets && (
@@ -119,10 +183,12 @@ export function ConsolidationTab({
             )
           }
         >
-          Ces assemblages sont comptés en WIP mais n’ont aucune nomenclature : les
-          éclater ferait disparaître la quantité comptée. Comme les nomenclatures sont
-          gelées pendant le comptage, la résolution est de les reclasser en{' '}
-          <strong>WIP assemblé</strong>.
+          Ces assemblages sont comptés en WIP mais n’ont aucune nomenclature : ils ne
+          peuvent pas être éclatés, et leur quantité reste <strong>hors du journal
+          consolidé</strong>. La consolidation n’est pas bloquée. Deux moyens de faire
+          entrer ces quantités au journal : charger la nomenclature qui manque —
+          les nomenclatures restent modifiables pendant le comptage — ou reclasser
+          les lignes en <strong>WIP assemblé</strong>, pour les compter telles quelles.
           <div className="table-wrap" style={{ maxHeight: 180, marginTop: 'var(--space-2)' }}>
             <table className="data">
               <thead>
@@ -130,16 +196,26 @@ export function ConsolidationTab({
                   <th>Zone</th>
                   <th>Article</th>
                   <th className="num">Quantité</th>
+                  {/* « Sans nomenclature » recouvre quatre situations, et une
+                      seule se corrige en chargeant un fichier. Sans cette
+                      colonne, charger la structure qui manque et retrouver le
+                      même avertissement laisse croire que le chargement n'a
+                      rien fait. */}
+                  <th>Pourquoi il ne s’éclate pas</th>
                 </tr>
               </thead>
               <tbody>
-                {orphanRows.slice(0, 15).map((row) => (
+                {/* Toutes, et non les quinze premières : le tableau défile, et
+                    une liste tronquée sans le dire laissait croire qu'il n'y
+                    en avait que quinze. */}
+                {orphanRows.slice(0, 500).map((row) => (
                   <tr key={row.lineId}>
                     <td>{row.zoneCode}</td>
                     <td className="mono">{row.itemNumber}</td>
                     <td className="num">
                       {qty(row.qty)} {row.unit}
                     </td>
+                    <td>{row.reasonLabel}</td>
                   </tr>
                 ))}
               </tbody>
@@ -156,14 +232,31 @@ export function ConsolidationTab({
             : undefined
         }
         actions={
-          <Button
-            variant="primary"
-            icon={<Icons.refresh size={14} />}
-            disabled={!overview.permissions.countSheets || run.isPending || blocking.length > 0}
-            onClick={() => run.mutate()}
-          >
-            {run.isPending ? 'Consolidation…' : 'Consolider et alimenter le journal'}
-          </Button>
+          <div className="row" style={{ gap: 'var(--space-2)' }}>
+            {/* Le repli se télécharge d'ici aussi, et pas seulement depuis
+                l'export de la campagne : c'est en regardant cet écran qu'on
+                se demande ce qu'on ferait si l'application ne répondait pas. */}
+            <Button
+              icon={<Icons.download size={14} />}
+              title={
+                'La même consolidation, en un classeur qui se recalcule : une ' +
+                'feuille par zone, une feuille Data, et le journal en formules'
+              }
+              onClick={() =>
+                startDownload(downloads.consolidationFallback(campaignId))
+              }
+            >
+              Classeur de repli
+            </Button>
+            <Button
+              variant="primary"
+              icon={<Icons.refresh size={14} />}
+              disabled={!overview.permissions.countSheets || run.isPending || blocking.length > 0}
+              onClick={() => (importPrevails ? setConfirmReplace(true) : run.mutate())}
+            >
+              {run.isPending ? 'Consolidation…' : 'Consolider et alimenter le journal'}
+            </Button>
+          </div>
         }
       >
         <AsyncBoundary query={preview} skeleton={<Skeleton height={160} />}>
@@ -333,7 +426,7 @@ function ConsolidationResult({
       render: (row) => (
         <DrillCell
           disabled={row.qty === 0}
-          onOpen={() => setDrill({ itemNumber: row.item_number, aspect: 'counted' })}
+          onOpen={() => setDrill({ itemNumber: row.item_number, aspect: 'generic' })}
         >
           <strong className="num">{qty(row.qty)}</strong>
         </DrillCell>

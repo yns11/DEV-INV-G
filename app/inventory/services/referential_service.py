@@ -38,6 +38,7 @@ from typing import Any
 from ..domain.bom import BomIndex
 from ..domain.controls import check_referentials, group_findings, summarise
 from ..domain.enums import ExclusionScope
+from ..domain.journal_locations import journal_only_locations
 from ..domain.models import (
     BomLink,
     BookStockLine,
@@ -47,6 +48,7 @@ from ..domain.models import (
     Location,
     Warehouse,
 )
+from ..domain.variance import at_standard_price
 from ..errors import NotFoundError, ValidationError
 from .context import ServiceContext
 
@@ -92,6 +94,9 @@ class LocationView:
 
     location: Location
     journal: CountJournal | None
+    #: L'emplacement n'est pas au référentiel : il n'existe que par son journal
+    #: de comptage — l'ERP n'y porte aucun stock.
+    journal_only: bool = False
 
 
 class ReferentialService:
@@ -419,7 +424,13 @@ class ReferentialService:
 
     # -------------------------------------------------------------- stock ERP
 
-    def book_stock(self, campaign: Campaign, *, top: int | None = None) -> BookStockView:
+    def book_stock(
+        self,
+        campaign: Campaign,
+        *,
+        top: int | None = None,
+        only_items: frozenset[str] | None = None,
+    ) -> BookStockView:
         """L'instantané ERP, et le poids de ses plus grosses lignes.
 
         ``top=25`` garde les vingt-cinq triplets article / entrepôt /
@@ -429,7 +440,19 @@ class ReferentialService:
         représentent vraiment, pour que l'affirmation soit mesurée plutôt que
         supposée.
         """
-        lines = self.ctx.book_stock.list(campaign.id)
+        # Au prix standard, comme les écarts et les KPI. La grille affichait
+        # le coût porté par la ligne — celui de l'ERP au gel pour le snapshot,
+        # le prix standard pour un emplacement précompté — et son total ne
+        # tombait donc pas sur celui du carrousel, sur les mêmes lignes.
+        lines = at_standard_price(
+            self.ctx.book_stock.list(campaign.id),
+            self.ctx.referentials.items_by_number(campaign.id),
+        )
+        # Le filtre s'applique **avant** le total et avant `top` : un total qui
+        # compterait des lignes que l'écran ne montre pas serait le genre de
+        # chiffre qu'on passe une matinée à ne pas retrouver.
+        if only_items is not None:
+            lines = [l for l in lines if l.item_number in only_items]
         total_value = sum(float(l.value) for l in lines)
         top_share: float | None = None
         if top is not None:
@@ -446,13 +469,22 @@ class ReferentialService:
         Sans le journal apparié, l'écran de préparation ne peut pas distinguer
         un emplacement qu'on a oublié d'ouvrir d'un emplacement dont le
         comptage est terminé.
+
+        Les emplacements que **seul un journal** fait exister y figurent aussi —
+        voir :mod:`inventory.domain.journal_locations`. Ils sont comptés, donc
+        dans les écarts ; les taire les rendait impossibles à désactiver.
         """
         ctx = self.ctx
         journals = {j.key: j for j in ctx.journals.list(campaign.id)}
-        return (
-            ctx.referentials.list_warehouses(campaign.id),
-            [
-                LocationView(location=location, journal=journals.get(location.key))
-                for location in ctx.referentials.list_locations(campaign.id)
-            ],
-        )
+        known = ctx.referentials.locations_by_key(campaign.id)
+        extra = journal_only_locations(journals.values(), known)
+        views = [
+            LocationView(
+                location=location,
+                journal=journals.get(key),
+                journal_only=key in extra,
+            )
+            for key, location in {**known, **extra}.items()
+        ]
+        views.sort(key=lambda v: (v.location.warehouse_id, v.location.location_id))
+        return ctx.referentials.list_warehouses(campaign.id), views

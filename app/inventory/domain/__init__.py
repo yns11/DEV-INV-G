@@ -32,6 +32,7 @@ from .enums import (
     JournalStatus,
     LocationStatus,
     LocationType,
+    SealStatus,
     SheetPass,
     ZoneStatus,
     legacy_section_alias,
@@ -68,6 +69,8 @@ from .printing import (
     BLANK_ROWS_PER_SECTION,
     PrintMode,
     available_print_modes,
+    counter_mode,
+    has_article_lines,
     print_refusal,
 )
 from .quantities import quantize_money, quantize_qty, safe_ratio, to_decimal
@@ -97,7 +100,8 @@ __all__ = [
     # enums
     "AdjustmentKind", "AuditAction", "CampaignStatus", "ControlSeverity",
     "CountSection", "DataSource", "ExclusionScope", "ItemCommonality", "ItemType",
-    "JournalKind", "JournalStatus", "LocationStatus", "LocationType", "SheetPass",
+    "JournalKind", "JournalStatus", "SealStatus", "LocationStatus", "LocationType",
+    "SheetPass",
     "ZoneStatus", "legacy_section_alias",
     # models
     "AdjustmentLine", "ArbitrationLine", "AssignableCause", "AuditEvent", "BomLink",
@@ -107,7 +111,8 @@ __all__ = [
     "VarianceAnalysis", "VarianceLine", "Warehouse", "WipBreakdown", "Zone",
     "normalise_key",
     # printing
-    "BLANK_ROWS_PER_SECTION", "PrintMode", "available_print_modes", "print_refusal",
+    "BLANK_ROWS_PER_SECTION", "PrintMode", "available_print_modes", "counter_mode",
+    "has_article_lines", "print_refusal",
     # quantities
     "quantize_money", "quantize_qty", "safe_ratio", "to_decimal",
     # bom

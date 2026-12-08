@@ -6,9 +6,19 @@ from typing import Annotated, Any
 
 from fastapi import APIRouter, Depends, Query
 
+from ...domain.models import CauseShare
 from ...services import AnalysisService
-from ..deps import CampaignDep, analysis_service
-from ..schemas import AdjustmentRowRequest, AnalysisRequest
+from ...services.portfolio_service import portfolio_filter
+from ..deps import CampaignDep, Ctx, analysis_service
+from ..responses import AssignableCauseResponse
+from ..schemas import (
+    AdjustmentRowRequest,
+    AnalysisRequest,
+    BulkAnalysisRequest,
+    CauseCreateRequest,
+    CauseSharePayload,
+    CauseUpdateRequest,
+)
 
 router = APIRouter(prefix="/campaigns/{campaign_id}/analysis", tags=["analyse"])
 
@@ -34,9 +44,11 @@ def kpis(campaign: CampaignDep, service: Service) -> dict[str, Any]:
 def variances(
     campaign: CampaignDep,
     service: Service,
+    ctx: Ctx,
     limit: Annotated[int, Query(ge=1, le=100_000)] = 200,
     material_only: Annotated[bool, Query(alias="materialOnly")] = False,
     granularity: Annotated[str, Query(pattern="^(item|item_location)$")] = "item",
+    mine: Annotated[bool, Query()] = False,
 ) -> list[dict[str, Any]]:
     """The exception list.
 
@@ -45,7 +57,8 @@ def variances(
     and recount).
     """
     return service.top_variances(
-        campaign, limit=limit, material_only=material_only, granularity=granularity
+        campaign, limit=limit, material_only=material_only, granularity=granularity,
+        only_items=portfolio_filter(ctx, campaign, mine=mine),
     )
 
 
@@ -99,6 +112,7 @@ def breakdown(
     aspect: Annotated[str, Query()] = "counted",
     warehouse_id: Annotated[str, Query(alias="warehouseId")] = "",
     location_id: Annotated[str, Query(alias="locationId")] = "",
+    include_disabled: Annotated[bool, Query(alias="includeDisabled")] = False,
 ) -> dict[str, Any]:
     """The lines behind one figure, whichever figure it is.
 
@@ -113,18 +127,26 @@ def breakdown(
         aspect,
         warehouse_id=warehouse_id,
         location_id=location_id,
+        include_disabled=include_disabled,
     )
 
 
 @router.get("/backflush", summary="Écart backflush de la campagne")
-def backflush(campaign: CampaignDep, service: Service) -> dict[str, Any]:
+def backflush(
+    campaign: CampaignDep,
+    service: Service,
+    ctx: Ctx,
+    mine: Annotated[bool, Query()] = False,
+) -> dict[str, Any]:
     """One line per article: what production explains, and what it does not.
 
     The period header travels with the rows rather than being fetched apart:
     a backflush figure without its bounds is not interpretable, and the two
     arriving in separate responses is how they end up disagreeing on screen.
     """
-    return service.backflush(campaign)
+    return service.backflush(
+        campaign, only_items=portfolio_filter(ctx, campaign, mine=mine)
+    )
 
 
 @router.get("/backflush/period", summary="Période proposée pour l'écart backflush")
@@ -175,8 +197,73 @@ def compare(
 
 
 @router.get("/causes", summary="Référentiel des causes standard")
-def causes(campaign: CampaignDep, service: Service) -> list[dict[str, Any]]:
-    return [c.model_dump(mode="json") for c in service.causes()]
+def causes(
+    campaign: CampaignDep,
+    ctx: Ctx,
+    include_inactive: Annotated[bool, Query(alias="includeInactive")] = False,
+) -> list[dict[str, Any]]:
+    """Les causes qu'on peut affecter à un écart.
+
+    ``includeInactive=true`` rend aussi celles qu'on a désactivées : c'est la
+    liste de l'écran de paramétrage, pas celle qu'on propose à l'affectation.
+    """
+    from ...services.cause_service import CauseService
+
+    return [
+        c.model_dump(mode="json")
+        for c in CauseService(ctx).causes(include_inactive=include_inactive)
+    ]
+
+
+@router.post(
+    "/causes",
+    summary="Ajouter une cause au référentiel",
+    responses={200: {"model": AssignableCauseResponse}},
+)
+def create_cause(
+    campaign: CampaignDep, payload: CauseCreateRequest, ctx: Ctx
+) -> dict[str, Any]:
+    """Ouvert à **toute phase** : ajouter une cause ne change aucun chiffre.
+
+    Le référentiel est commun à toutes les campagnes ; la campagne de l'URL ne
+    sert qu'à dire qui a le droit d'écrire, et où tracer le geste.
+    """
+    from ...services.cause_service import CauseService
+
+    return CauseService(ctx).create_cause(
+        campaign,
+        code=payload.code,
+        label=payload.label,
+        family=payload.family,
+        description=payload.description,
+        display_order=payload.display_order,
+    ).model_dump(mode="json")
+
+
+@router.put(
+    "/causes/{code}",
+    summary="Modifier une cause du référentiel",
+    responses={200: {"model": AssignableCauseResponse}},
+)
+def update_cause(
+    campaign: CampaignDep, code: str, payload: CauseUpdateRequest, ctx: Ctx
+) -> dict[str, Any]:
+    """Corriger un libellé, ou désactiver une cause pour ne plus la proposer.
+
+    Une cause ne se supprime pas : des écarts la citent. Désactivée, elle reste
+    lisible partout où elle a été posée.
+    """
+    from ...services.cause_service import CauseService
+
+    return CauseService(ctx).update_cause(
+        campaign,
+        code,
+        label=payload.label,
+        family=payload.family,
+        description=payload.description,
+        display_order=payload.display_order,
+        active=payload.active,
+    ).model_dump(mode="json")
 
 
 @router.get("/cause-split", summary="Répartition des écarts par cause")
@@ -185,21 +272,61 @@ def cause_split(campaign: CampaignDep, service: Service) -> dict[str, Any]:
     return service.cause_split(campaign)
 
 
+@router.post("/variances/causes", summary="Affecter une cause à un lot d'écarts")
+def save_analyses(
+    campaign: CampaignDep, payload: BulkAnalysisRequest, ctx: Ctx
+) -> dict[str, int]:
+    """Vingt lignes, une cause, une transaction.
+
+    Vingt appels donneraient vingt transactions, vingt lignes d'audit et un
+    échec possible au douzième — la moitié du lot posée, l'autre non, et rien
+    pour dire où ça s'est arrêté.
+    """
+    from ...services.cause_service import CauseService
+
+    return {
+        "updated": CauseService(ctx).save_many(
+            campaign,
+            item_numbers=payload.item_numbers,
+            cause_code=payload.cause_code,
+            comment=payload.comment,
+            causes=_shares(payload.causes),
+        )
+    }
+
+
 @router.put("/variances/{item_number}", summary="Affecter une cause à un écart")
 def save_analysis(
     campaign: CampaignDep,
     item_number: str,
     payload: AnalysisRequest,
-    service: Service,
+    ctx: Ctx,
 ) -> dict[str, Any]:
-    analysis = service.save_analysis(
+    from ...services.cause_service import CauseService
+
+    analysis = CauseService(ctx).save(
         campaign,
         item_number=item_number,
         cause_code=payload.cause_code,
         comment=payload.comment,
         accepted=payload.accepted,
+        causes=_shares(payload.causes),
     )
     return analysis.model_dump(mode="json")
+
+
+def _shares(payload: list[CauseSharePayload] | None) -> list[CauseShare] | None:
+    """Les causes reçues, dans la forme du domaine.
+
+    ``None`` reste ``None`` : une liste absente et une liste vide ne veulent pas
+    dire la même chose — voir :meth:`CauseService.save`.
+    """
+    if payload is None:
+        return None
+    return [
+        CauseShare(cause_code=c.cause_code, comment=c.comment, share_pct=c.share_pct)
+        for c in payload
+    ]
 
 
 # --------------------------------------------------------------------------- #

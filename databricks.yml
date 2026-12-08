@@ -48,7 +48,13 @@ variables:
     description: >-
       Lakebase branch id — the third element of the breadcrumb. A new project
       auto-provisions it as `production`.
-    default: production
+    # La branche restaurée le 7 décembre 2026 (retour à un état antérieur de la
+    # base), et non plus `production`, qui porte l'état qu'on a quitté. Inscrite
+    # ici plutôt que passée par `--var` : un déploiement qui oublierait la
+    # variable repartirait sans prévenir sur l'ancienne branche. Un fichier
+    # `.databricks/bundle/<cible>/variable-overrides.json` local, s'il existe,
+    # l'emporte sur ce défaut — il doit porter la même valeur.
+    default: br-raspy-base-d3wx0hor
   lakebase_database:
     description: >-
       Lakebase database *id* (last segment of the `name` returned by

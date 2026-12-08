@@ -18,6 +18,7 @@ type Schemas = components['schemas']
 
 export type CampaignStatus = 'PREPARATION' | 'COUNTING' | 'ANALYSIS' | 'CLOSED'
 export type JournalStatus = 'PENDING' | 'IN_PROGRESS' | 'POSTED' | 'BOOK_ENFORCED'
+export type SealStatus = 'UNSEALED' | 'SEALED_CLEAN' | 'SEALED_DRIFTING'
 /**
  * Trois états, dont deux se déduisent des quantités relevées.
  *
@@ -49,22 +50,15 @@ export interface CampaignConfig {
   currency: string
 }
 
-/** What the current phase still allows to be modified. */
-export interface Permissions {
-  thresholds: boolean
-  items: boolean
-  boms: boolean
-  locations: boolean
-  bookStock: boolean
-  zones: boolean
-  countJournals: boolean
-  countSheets: boolean
-  adjustments: boolean
-  analysis: boolean
-  /** Ouverts tant que la campagne l'est ; la clôture les fige. */
-  backflush: boolean
-  stockFlow: boolean
-}
+/**
+ * Ce que la phase en cours laisse encore modifier.
+ *
+ * Repris du schéma généré, et non recopié. Cette forme-là l'était, et avait
+ * déjà pris deux aspects de retard — `countEntries` et `settings` manquaient,
+ * si bien que le seul écran qui lit `settings` le lisait sur un autre type. Un
+ * alias ne peut plus dériver.
+ */
+export type Permissions = Schemas['Permissions']
 
 /**
  * What the signed-in user owns, as resolved by the server.
@@ -101,6 +95,12 @@ export interface Access {
 }
 
 export type Overview = Schemas['OverviewResponse']
+
+/**
+ * Un point de restauration : l'état complet de la campagne, pris **avant**
+ * l'étape que `reason` nomme. Y revenir remet la campagne exactement là.
+ */
+export type Snapshot = Schemas['SnapshotResponse']
 
 /**
  * Whether the referential can be read straight from the ERP.
@@ -180,6 +180,15 @@ export interface VarianceRow {
   itemType: ItemType
   category: string
   program: string
+  /**
+   * L'assemblage dont la référence fait partie — vide si rien ne la rattache.
+   *
+   * Distinct du programme, qui dit pour quel marché la pièce est produite.
+   * C'est lui qui rapproche deux écarts qui se compensent : un plus ici, un
+   * moins là, sur deux pièces du même produit, est la signature d'une
+   * inversion au comptage plutôt que de deux anomalies.
+   */
+  manufacturedProduct: string
   unit: string
   unitCost: number
   bookQty: number
@@ -212,8 +221,12 @@ export interface VarianceRow {
   countedOnly: boolean
   bookOnly: boolean
   isMaterial: boolean
+  /** La cause **principale** — la première de `causes`. */
   causeCode: string | null
+  /** Le commentaire de la cause principale, ou celui de l'écart s'il n'en a pas. */
   comment: string
+  /** Toutes les causes de l'écart, dans l'ordre, jusqu'à trois. */
+  causes: CauseShare[]
   accepted: boolean
   aiSuggestedCause: string | null
   aiConfidence: number | null
@@ -277,10 +290,25 @@ export interface Journal {
   location_id: string
   kind: 'INVE' | 'INVV'
   status: JournalStatus
+  /**
+   * Toujours vide : rien n'écrit jamais ce champ. Le numéro ERP se lit dans
+   * `erpJournalNumbers`, dérivé des lignes.
+   */
   journal_number: string
   description: string
   posted_at: string | null
   auto_created: boolean
+  /** Le ou les journaux ERP dont viennent les lignes de cet emplacement. */
+  erpJournalNumbers: string[]
+  /**
+   * Ce que l'emplacement a vécu avant le jour J.
+   *
+   * Un emplacement précompté et scellé a son comptage déjà fait, daté et figé.
+   * La dérive, quand il y en a une, n'appelle aucune action : elle dit
+   * seulement que quelque chose a bougé depuis, et qu'on voudra peut-être aller
+   * voir avant de clore.
+   */
+  sealStatus: SealStatus
   lineCount: number
   countedQty: number
   overriddenLines: number
@@ -443,10 +471,16 @@ export interface ScanJob {
  * list with the quantity column empty (the sheet handed to a counter), `filled`
  * prints the counted quantities (the record). Which ones apply to a given zone
  * right now is decided server-side and arrives as `Zone.printModes`.
+ *
+ * `counter` n'est pas un quatrième document : c'est le choix « tout imprimer »
+ * d'une impression groupée — chaque zone dans sa feuille à compter, sa liste si
+ * elle en a une, sa grille vierge sinon. Le serveur le résout zone par zone ;
+ * il n'apparaît jamais dans `Zone.printModes`.
  */
-export type PrintMode = 'blank' | 'list' | 'filled'
+export type PrintMode = 'blank' | 'list' | 'filled' | 'counter'
 
 export const PRINT_MODE_LABELS: Record<PrintMode, string> = {
+  counter: 'Toutes les feuilles à compter — liste ou vierge selon la zone',
   blank: 'Feuille vierge — sans références',
   list: 'Feuille à compter — sans quantités',
   filled: 'Relevé — avec les quantités',
@@ -465,6 +499,23 @@ export interface Zone {
   manager_code: string
   /** Whether a negative counted quantity is accepted on this zone's sheets. */
   allow_negative: boolean
+  /**
+   * Les en-têtes de section personnalisés, par code de section.
+   *
+   * Une section absente prend le texte par défaut — voir
+   * `DEFAULT_SECTION_TITLES`. C'est ce qui permet d'en personnaliser une sans
+   * recopier les deux autres, et de revenir au défaut en vidant le champ.
+   */
+  section_labels: Record<string, string>
+  /**
+   * Combien de lignes vierges chaque section imprime, par code de section.
+   *
+   * Une section absente n'imprime rien — zéro et absent sont le même état, et
+   * en garder deux écritures ferait diverger deux lectures. Un objet vide, qui
+   * est celui des zones créées avant ce réglage, rend le comportement d'avant :
+   * le nombre demandé à l'impression va tout entier au bord de ligne.
+   */
+  blank_rows: Record<string, number>
   status: ZoneStatus
   /** Quand la zone a été déclarée terminée, et par qui. Null = encore ouverte. */
   closed_at: string | null
@@ -537,8 +588,10 @@ export interface SheetLine {
   section: CountSection
   qty_imported: number | null
   qty_manual: number | null
-  qty: number | null
-  isCounted: boolean
+  qty: number
+  /** Quelqu'un a-t-il écrit quelque chose dans la case — l'avancement, pas la
+   *  quantité. Une case vide vaut zéro et `qty` le dit. */
+  hasEntry: boolean
   unit: string
   source: DataSource
   confidence: number | null
@@ -562,6 +615,9 @@ export interface Arbitration {
   decided_at: string | null
   comment: string
   name: string
+  /** La zone qui porte l'écart — la vue peut couvrir toute la campagne. */
+  zoneCode: string
+  zoneLabel: string
   gap: number
   gapValue: number
   unitCost: number
@@ -606,6 +662,13 @@ export interface WipWithoutBom {
   qty: number
   unit: string
   knownItem: boolean
+  /**
+   * Pourquoi l'assemblage ne s'éclate pas : aucune nomenclature chargée, liens
+   * tous désactivés, composants tous ignorés… Chaque cas appelle un geste
+   * différent.
+   */
+  reason: string
+  reasonLabel: string
 }
 
 export interface FieldSpec {
@@ -678,6 +741,20 @@ export interface AssignableCause {
   description: string
   display_order: number
   active: boolean
+  /** Cause d'origine du site, par opposition à celles ajoutées depuis l'application. */
+  is_builtin: boolean
+}
+
+/**
+ * Une des causes d'un écart : laquelle, ce qu'on en dit, et sa part.
+ *
+ * Un écart en porte jusqu'à trois. `sharePct` est en pour cent, et `null` quand
+ * la part n'a pas été chiffrée — ce qui n'est pas « zéro ».
+ */
+export interface CauseShare {
+  causeCode: string
+  comment: string
+  sharePct: number | null
 }
 
 export interface CauseSplit {
@@ -1086,9 +1163,49 @@ export interface StockFlowReport {
 // Générés : la réponse est déclarée côté serveur, donc renommer un champ y
 // fait échouer `tsc` ici plutôt que d'afficher `undefined` à l'écran.
 
+/**
+ * Une campagne dont on pourrait reprendre une grille, et ce qu'elle en porte.
+ *
+ * `rows` est l'information qui fait choisir : sans elle, l'écran offre une
+ * liste de codes et de dates, on désigne au jugé, et on découvre après coup
+ * que la campagne ne portait rien sur cette grille.
+ */
+export interface CampaignSource {
+  id: string
+  code: string
+  label: string
+  status: CampaignStatus
+  countDate: string
+  createdAt: string | null
+  createdBy: string
+  rows: number
+}
+
 export type ErpJournal = Schemas['ErpJournalResponse']
+
+/**
+ * Une ligne de journal ERP, au grain où l'ERP la produit.
+ *
+ * `inScope` est la seule chose que l'application ajoute, et c'est celle qui
+ * décide de tout : hors périmètre, la ligne est conservée comme trace d'un
+ * déplacement et **ne compte pas**.
+ */
+export interface ErpJournalLine {
+  id: string
+  site_id: string
+  warehouse_id: string
+  location_id: string
+  label_id: string
+  serial_number: string
+  item_number: string
+  unit: string
+  inventory_status_id: string
+  qtyOnHand: number
+  qtyCounted: number
+  varianceQty: number
+  inScope: boolean
+}
 export type ScopeCandidate = Schemas['ScopeCandidate']
-export type EarlyBatch = Schemas['EarlyBatchResponse']
 export type Drift = Schemas['DriftResponse']
 export type LabelAlert = Schemas['LabelAlert']
-export type DriftResolution = 'KEEP_EARLY' | 'RECOUNT'
+export type RecountedInPlace = Schemas['RecountedInPlace']
